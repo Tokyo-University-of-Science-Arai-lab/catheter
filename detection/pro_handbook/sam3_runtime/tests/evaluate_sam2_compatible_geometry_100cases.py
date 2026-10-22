@@ -14,12 +14,11 @@ import numpy as np
 
 from detection.pro_handbook.sam_py_demo.modules.sam2_compatible_geometry import (
     GEOMETRY_MODES,
-    MASK_PCA_WIDTH_MODE_GLOBAL,
     estimate_sam2_compatible_geometry,
 )
 
 
-BASE = Path("/home/book/pro_book/pro_hand_book_python")
+BASE = Path("/home/book/pro_book_SAM3/pro_hand_book_python")
 SOURCE = BASE / "captures/100test_offline_SAM3_debug_20260724_173921"
 INPUT = BASE / "captures/100test"
 MASTER = BASE / "master_20260216.json"
@@ -129,7 +128,6 @@ def main():
                     result = estimate_sam2_compatible_geometry(
                         mask, rgb, depth, points, camera,
                         selected_axis=refinement.get("axis_uv"),
-                        mask_width_mode=MASK_PCA_WIDTH_MODE_GLOBAL,
                         current_geometry=current,
                         geometry_mode=mode,
                         debug_dir=mode_dir,
@@ -299,7 +297,6 @@ def reproduce_saved_sam2_case81():
     axis = saved["book_width_info"]["axis"]
     result = estimate_sam2_compatible_geometry(
         mask, rgb, depth, points, camera, selected_axis=axis,
-        mask_width_mode=MASK_PCA_WIDTH_MODE_GLOBAL,
         current_geometry={
             "roll_rad": saved["theta_rad"], "width_mm": saved["book_width_mm"],
             "target_point_m": saved["p_min_m"],

@@ -4,7 +4,25 @@ import os
 from pathlib import Path
 
 RUNTIME_DIR = Path(__file__).resolve().parents[1]
-MODEL_PATH = Path(os.getenv("SAM3_MODEL_PATH", RUNTIME_DIR / "models" / "inference_best.pt.bak_20260825_book"))
+MODEL_PATH = Path(os.getenv(
+    "SAM3_MODEL_PATH",
+    RUNTIME_DIR / "models" / "candidates" / "sam3_bookspine_expE_ck16"
+    / "sam3_bookspine_expE_ck16_inference.pt",
+))
+BOOK_SPINE_MODEL_PATH = MODEL_PATH
+BOOK_END_MODEL_PATH = Path(
+    os.getenv(
+        "SAM3_BOOK_END_MODEL_PATH",
+        RUNTIME_DIR / "models" / "checkpoint_50_modelonly.pt",
+    )
+)
+BOOK_SPINE_EXPECTED_SHA256 = os.getenv(
+    "SAM3_BOOK_SPINE_EXPECTED_SHA256",
+    "1b43d2906da3f11d9e49c056b169f567762fb96cf91579df0110f66fa27afcdd",
+)
+BOOK_END_EXPECTED_SHA256 = (
+    "a1a0c32fc6f2e2f9d10612ac55d6e851566b0a26c8dc2d83b9e6ae0ac1a3e83c"
+)
 HOST = os.getenv("SAM3_HOST", "127.0.0.1")
 PORT = int(os.getenv("SAM3_PORT", "8765"))
 PROMPT = os.getenv("SAM3_TEXT_PROMPT", "book spine")

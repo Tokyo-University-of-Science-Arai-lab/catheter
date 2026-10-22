@@ -14,6 +14,7 @@ from .get_book_points_sam3_refined_sam2_width import (
     CAPTURES_DIR,
     run_capture_and_pca_offline_sam3_refined_sam2_width,
 )
+from .modules.sam2_compatible_geometry import DEFAULT_MASK_PCA_WIDTH_MODE
 
 if TYPE_CHECKING:
     from .modules.realsense_persistent_session import (
@@ -36,6 +37,7 @@ def run_capture_and_pca_sam3_refined_sam2_width_persistent_camera(
     *,
     camera_session: "RealSensePersistentSession | None" = None,
     shot_dir=None,
+    mask_width_mode=DEFAULT_MASK_PCA_WIDTH_MODE,
 ):
     """Capture through a persistent session, or process an offline directory.
 
@@ -49,6 +51,7 @@ def run_capture_and_pca_sam3_refined_sam2_width_persistent_camera(
             query,
             offline_dir,
             sam_device=sam_device,
+            mask_width_mode=mask_width_mode,
         )
         return _result_tuple(result, offline_dir)
 
@@ -80,6 +83,7 @@ def run_capture_and_pca_sam3_refined_sam2_width_persistent_camera(
         sam_device=sam_device,
         intr=intr,
         depth_scale=depth_scale,
+        mask_width_mode=mask_width_mode,
     )
     result["capture_seconds"] = capture_seconds
     return _result_tuple(result, live_dir)

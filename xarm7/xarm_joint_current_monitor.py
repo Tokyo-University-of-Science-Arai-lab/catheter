@@ -19,7 +19,7 @@ from rclpy.node import Node
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-# /home/book/pro_book/pro_hand_book_python
+# /home/book/pro_book_SAM3/pro_hand_book_python
 PROJECT_ROOT = SCRIPT_DIR.parent
 
 if str(PROJECT_ROOT) not in sys.path:

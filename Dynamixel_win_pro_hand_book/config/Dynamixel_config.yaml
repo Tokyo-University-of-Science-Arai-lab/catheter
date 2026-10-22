@@ -7,9 +7,9 @@ id:
 
 pos:
   gripper:
-    close: 1605 # 2026-10-08 電源再投入直後・全閉で確認（旧: 3838）。電源投入ごとに多回転カウントがずれる（-9909 ≡ 2379 mod 4096）
+    close: 3284
     range: 8190 # 4095*2, open: close + range
-    release: 400
+    release: 2800
     theta_zero: 0.252680 # radian
     backlash: 800 # step
     rad_to_step: 651.8986
@@ -22,7 +22,7 @@ pos:
     
 
   spacer_rot:
-    zero: 1473
+    zero: 2062
     range: 8190 # 90 deg # TODO
     backlash: 800 # step
     rad_to_step: 651.8986
@@ -30,13 +30,14 @@ pos:
     gear_ratio: 20
 
   spacer_lin:
-    back: 3891
+    back: 4003
     keep: 77803
-    range: 160000 #188664 # front: back - range
+    range: 150000
 
 thresh:
-  vel:  20 #もともと20
-  pos: 5
+  vel: 20
+  pos: 150
+  spacer_rot_pos: 50
 
 cont_gain:
   gripper:
@@ -44,4 +45,3 @@ cont_gain:
 
   spacer_rot:
     pos_cont: 100
-

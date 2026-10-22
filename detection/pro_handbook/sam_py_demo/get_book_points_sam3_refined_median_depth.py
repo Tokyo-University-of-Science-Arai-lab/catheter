@@ -20,11 +20,14 @@ from PIL import Image
 from . import get_book_points as current
 from . import get_book_points_no_mask_merge_no_side_filter as stable
 from .modules.book_width import estimate_book_width
-from .modules.grip_point import find_target_point
+from .modules.grip_point import (
+    find_target_point,
+    find_target_point_longitudinal,
+)
 from .modules.pca_vector import pca_axes_fix_dir
 from .modules.pointcloud_utils import save_ply_ascii
 from .sam3_mask_refinement import refine_selected_sam3_mask
-
+import os
 
 VARIANT = "sam3_refined_median_depth"
 MODES = {
@@ -35,13 +38,172 @@ MODES = {
 }
 DEFAULT_MODE = "refine_and_median_flatten"
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-CAPTURES_DIR = PROJECT_ROOT / "captures"
+CAPTURES_DIR = Path(
+    os.environ.get(
+        "BOOK_CAPTURE_ROOT",
+        str(PROJECT_ROOT / "captures" / "retrieval"),
+    )
+)
 
 
 def _write_json(path: Path, value) -> None:
     path.write_text(
         json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+
+
+def _camera_point_to_uv(point_m, intr):
+    """Project one camera-frame point with the intrinsics used for 3D recovery."""
+    point = np.asarray(point_m, dtype=np.float64).reshape(3)
+    if not np.all(np.isfinite(point)) or point[2] <= 0.0:
+        return None
+    u = float(intr.fx) * point[0] / point[2] + float(intr.ppx)
+    v = float(intr.fy) * point[1] / point[2] + float(intr.ppy)
+    return int(round(u)), int(round(v))
+
+
+def _save_target_point_before_after(
+    output_path,
+    color_np,
+    mask01,
+    old_target_uv,
+    new_target_uv,
+    new_target_m,
+    book_up_vector,
+    intr,
+):
+    """Save a separate old/new target comparison without changing final.png."""
+    color = np.asarray(color_np)
+    mask = np.asarray(mask01) > 0
+    green = color.copy()
+    green[mask] = (0, 255, 0)
+    image = cv2.addWeighted(color, 0.75, green, 0.25, 0)
+
+    new_uv = tuple(int(value) for value in new_target_uv)
+    old_uv = (
+        None
+        if old_target_uv is None
+        else tuple(int(value) for value in old_target_uv)
+    )
+    if old_uv is not None:
+        cv2.line(image, old_uv, new_uv, (255, 255, 255), 2, cv2.LINE_AA)
+        cv2.circle(image, old_uv, 7, (255, 255, 0), -1, cv2.LINE_AA)
+        cv2.putText(
+            image,
+            "OLD camera-Y +100mm",
+            (old_uv[0] + 10, old_uv[1] - 10),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            (255, 255, 0),
+            2,
+            cv2.LINE_AA,
+        )
+
+    cv2.circle(image, new_uv, 8, (255, 255, 255), -1, cv2.LINE_AA)
+    cv2.circle(image, new_uv, 6, (0, 0, 255), -1, cv2.LINE_AA)
+    cv2.putText(
+        image,
+        "NEW bottom +75mm",
+        (new_uv[0] + 10, new_uv[1] + 24),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.55,
+        (0, 0, 255),
+        2,
+        cv2.LINE_AA,
+    )
+
+    arrow_end_m = np.asarray(new_target_m, dtype=np.float64).reshape(3) + (
+        0.050 * np.asarray(book_up_vector, dtype=np.float64).reshape(3)
+    )
+    arrow_end_uv = _camera_point_to_uv(arrow_end_m, intr)
+    if arrow_end_uv is not None:
+        cv2.arrowedLine(
+            image,
+            new_uv,
+            arrow_end_uv,
+            (0, 255, 255),
+            2,
+            cv2.LINE_AA,
+            tipLength=0.2,
+        )
+        cv2.putText(
+            image,
+            "BOOK UP",
+            (arrow_end_uv[0] + 8, arrow_end_uv[1]),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (0, 255, 255),
+            2,
+            cv2.LINE_AA,
+        )
+
+    if not cv2.imwrite(str(Path(output_path)), image):
+        raise RuntimeError(f"failed to save target comparison: {output_path}")
+
+
+def _target_longitudinal_log(
+    target_info,
+    target_uv,
+    old_target,
+    old_target_uv,
+):
+    """Build and print the auditable camera-frame target-point log."""
+    origin = np.asarray(target_info["origin_m"], dtype=np.float64).reshape(3)
+    book_up = np.asarray(
+        target_info["book_up_vector"], dtype=np.float64
+    ).reshape(3)
+    target = np.asarray(target_info["target_m"], dtype=np.float64).reshape(3)
+    bottom = float(target_info["bottom_longitudinal_m"])
+    old_height = None
+    old_distance_mm = None
+    if old_target is not None:
+        old = np.asarray(old_target, dtype=np.float64).reshape(3)
+        old_height = float(np.dot(old - origin, book_up) - bottom)
+        old_distance_mm = float(np.linalg.norm(target - old) * 1000.0)
+
+    tilt_xy_deg = float(np.degrees(np.arctan2(book_up[0], book_up[1])))
+    payload = {
+        "coordinate_frame": "camera",
+        "unit": "meter",
+        "pc1_raw": np.asarray(target_info["pc1_raw"], float).tolist(),
+        "book_up_vector": book_up.tolist(),
+        "book_tilt_camera_xy_deg": tilt_xy_deg,
+        "bottom_method": target_info["bottom_method"],
+        "bottom_percentile": float(target_info["bottom_percentile"]),
+        "origin_m": origin.tolist(),
+        "bottom_longitudinal_m": bottom,
+        "target_height_m": float(target_info["target_height_m"]),
+        "selected_height_from_bottom_m": float(
+            target_info["selected_height_from_bottom_m"]
+        ),
+        "candidate_tolerance_m": float(
+            target_info["candidate_tolerance_m"]
+        ),
+        "used_tolerance_m": target_info["used_tolerance_m"],
+        "candidate_count": int(target_info["candidate_count"]),
+        "fallback_method": target_info["fallback_method"],
+        "target_xyz_m": target.tolist(),
+        "target_uv": [int(value) for value in target_uv],
+        "old_target_xyz_m": (
+            None
+            if old_target is None
+            else np.asarray(old_target, dtype=float).tolist()
+        ),
+        "old_target_uv": (
+            None
+            if old_target_uv is None
+            else [int(value) for value in old_target_uv]
+        ),
+        "old_longitudinal_height_m": old_height,
+        "new_longitudinal_height_m": float(
+            target_info["selected_height_from_bottom_m"]
+        ),
+        "old_to_new_distance_mm": old_distance_mm,
+    }
+    print("[TARGET POINT LONGITUDINAL]")
+    for key, value in payload.items():
+        print(f"{key:<25}: {value}")
+    return payload
 
 
 def _sha256(path: Path) -> str:
@@ -76,176 +238,6 @@ def _save_depth_visualization(path: Path, depth, mask=None) -> None:
     colored = cv2.applyColorMap(vis, cv2.COLORMAP_TURBO)
     colored[~valid] = 0
     cv2.imwrite(str(path), colored)
-
-
-# query に依存しない中間生成物。同じ画像に対しては常に同じ内容になるので、
-# 画像1枚につき1回だけ作り、各trialのフォルダへコピーして使い回す。
-QUERY_INDEPENDENT_ARTIFACTS = (
-    "camera_params.json",
-    "after_init_depth_raw.npy",
-    "depth_raw_visualization.png",
-    "ocr_result.json",
-    "ocr_overlay.png",
-    "ocr_runtime_info.json",
-    "sam3_service_masks.npz",
-    "sam3_all_masks_overlay.png",
-    "sam3_service_inference.json",
-)
-
-OFFLINE_INPUT_FILES = ("after_init_rgb.png", "after_init_depth.npy")
-
-
-def _load_offline_rgbd(shot_dir: Path):
-    color_np = cv2.imread(str(shot_dir / "after_init_rgb.png"), cv2.IMREAD_COLOR)
-    depth_raw = np.load(shot_dir / "after_init_depth.npy", allow_pickle=False)
-    if color_np is None:
-        raise FileNotFoundError(shot_dir / "after_init_rgb.png")
-    if depth_raw.shape != color_np.shape[:2]:
-        raise ValueError(f"RGB/depth shape mismatch: {color_np.shape}/{depth_raw.shape}")
-    return color_np, depth_raw
-
-
-def _input_digests(shot_dir: Path) -> dict:
-    return {name: _sha256(shot_dir / name) for name in OFFLINE_INPUT_FILES}
-
-
-def _run_query_independent_stage(
-    *,
-    shot_dir: Path,
-    color_np,
-    depth_raw,
-    intr,
-    depth_scale,
-    sam_device,
-    depth_merge_tolerance_raw,
-    ocr_session=None,
-):
-    """OCR と SAM3 マスク生成。どちらも query を見ないので画像ごとに1回でよい。
-
-    ocr_session に ocr_worker_session.OcrWorkerSession を渡すと、
-    使い捨てのOCRサブプロセス（呼び出しごとにモデルを作り直す）ではなく、
-    常駐workerでモデルを使い回す。None（既定）なら従来どおり。
-    """
-    current._save_camera_params_json(shot_dir, intr, depth_scale)
-    np.save(shot_dir / "after_init_depth_raw.npy", depth_raw)
-    _save_depth_visualization(shot_dir / "depth_raw_visualization.png", depth_raw)
-
-    if ocr_session is None:
-        ocr_proc = current.start_ocr_subprocess(shot_dir)
-        print(f"[PARALLEL][{VARIANT}] OCR subprocess started")
-    else:
-        ocr_shot_dir = ocr_session.start(shot_dir)
-        print(f"[PARALLEL][{VARIANT}] OCR sent to resident worker")
-    runner = current._get_sam_runner_compat(
-        encoder_path="unused-by-sam3",
-        decoder_path="unused-by-sam3",
-        sam_device=sam_device,
-        use_cache=True,
-    )
-    rgb_pil = Image.fromarray(cv2.cvtColor(color_np, cv2.COLOR_BGR2RGB))
-    masks, sam_data = current._infer_masks_compat(
-        runner,
-        rgb_pil,
-        current._make_stage_save_cfg_compat(shot_dir),
-        depth_np_u16=depth_raw,
-        depth_merge_tolerance_raw=depth_merge_tolerance_raw,
-    )
-    if ocr_session is None:
-        ocr_stdout = current.wait_ocr_subprocess(ocr_proc, timeout=120.0)
-        if ocr_stdout.strip():
-            print(ocr_stdout, end="" if ocr_stdout.endswith("\n") else "\n")
-    else:
-        ocr_session.wait(ocr_shot_dir, timeout=120.0)
-    return masks, sam_data
-
-
-def prepare_offline_shot(
-    shot_dir,
-    sam_device="gpu",
-    *,
-    intr=None,
-    depth_scale=None,
-    depth_merge_tolerance_raw=30,
-    ocr_session=None,
-):
-    """1枚の画像について query に依存しない処理だけを先に済ませる。
-
-    同じ画像を複数の query で評価するとき、戻り値を
-    run_capture_and_pca_offline_sam3_refined_*(..., prepared=...) に渡すと
-    OCR と SAM3 マスク生成が1回で済む。
-
-    ocr_session に ocr_worker_session.OcrWorkerSession を渡すと、
-    使い捨てOCRサブプロセスの代わりに常駐workerでモデルを使い回す。
-    """
-    shot_dir = Path(shot_dir).expanduser().resolve()
-    color_np, depth_raw = _load_offline_rgbd(shot_dir)
-    if intr is None or depth_scale is None:
-        intr, depth_scale = stable._intrinsics()
-
-    started = time.perf_counter()
-    masks, sam_data = _run_query_independent_stage(
-        shot_dir=shot_dir,
-        color_np=color_np,
-        depth_raw=depth_raw,
-        intr=intr,
-        depth_scale=depth_scale,
-        sam_device=sam_device,
-        depth_merge_tolerance_raw=depth_merge_tolerance_raw,
-        ocr_session=ocr_session,
-    )
-    prepared = {
-        "prepared_shot_dir": str(shot_dir),
-        "masks": masks,
-        "sam_data": sam_data,
-        "intr": intr,
-        "depth_scale": float(depth_scale),
-        "depth_merge_tolerance_raw": int(depth_merge_tolerance_raw),
-        "sam_device": sam_device,
-        "mask_count": len(masks),
-        "input_digests": _input_digests(shot_dir),
-        "prepare_seconds": float(time.perf_counter() - started),
-    }
-    _write_json(
-        shot_dir / "prepared_shot.json",
-        {key: value for key, value in prepared.items() if key not in {"masks", "sam_data", "intr"}},
-    )
-    return prepared
-
-
-def _reuse_prepared_shot(prepared: dict, shot_dir: Path):
-    """prepare_offline_shot() の生成物を trial のフォルダへコピーして使い回す。"""
-    source_dir = Path(prepared["prepared_shot_dir"])
-    if source_dir == shot_dir:
-        return list(prepared["masks"]), prepared["sam_data"]
-
-    digests = _input_digests(shot_dir)
-    if digests != prepared["input_digests"]:
-        raise ValueError(
-            "prepared shot does not match this shot_dir's RGB-D input; "
-            f"expected {prepared['input_digests']}, got {digests}"
-        )
-
-    copied = []
-    for name in QUERY_INDEPENDENT_ARTIFACTS:
-        src = source_dir / name
-        if src.exists():
-            shutil.copy2(src, shot_dir / name)
-            copied.append(name)
-    _write_json(
-        shot_dir / "prepared_shot_reuse.json",
-        {
-            "prepared_shot_dir": str(source_dir),
-            "copied_artifacts": copied,
-            "mask_count": int(prepared["mask_count"]),
-            "input_digests": digests,
-            "note": "OCR and SAM3 mask generation were run once for this image and reused",
-        },
-    )
-    print(
-        f"[PREPARED][{VARIANT}] reuse OCR/SAM3 artifacts from {source_dir} "
-        f"({len(copied)} files, {prepared['mask_count']} masks)"
-    )
-    return list(prepared["masks"]), prepared["sam_data"]
 
 
 def _representative_depth(
@@ -452,10 +444,28 @@ def _depth_and_pca(
     width_m = width_info.get("av_book_width_m")
     if width_m is None:
         raise RuntimeError(f"book width estimation failed: {width_info}")
-    target_info = find_target_point(points_for_pca)
+    # Keep the old camera-Y target only for comparison. The formal target is
+    # selected directly at 75 mm from the robust book bottom along pc1.
+    old_target_info = find_target_point(points_for_pca)
+    old_target = old_target_info.get("target_m")
+    target_info = find_target_point_longitudinal(points_for_pca, pc1)
     target = target_info.get("target_m")
     if target is None:
         raise RuntimeError(f"target point estimation failed: {target_info}")
+    target_index = int(target_info["target_index"])
+    target_uv_direct = tuple(int(value) for value in uv_for_pca[target_index])
+    old_target_uv = None
+    if old_target is not None:
+        old_target_index = int(
+            np.argmin(
+                np.linalg.norm(
+                    points_for_pca - np.asarray(old_target).reshape(3), axis=1
+                )
+            )
+        )
+        old_target_uv = tuple(
+            int(value) for value in uv_for_pca[old_target_index]
+        )
     # The final display mask is the actual component-refined/raw mask, not a
     # RANSAC visualization. Yellow contours are not drawn.
     target_uv = stable._save_final_png_with_target(
@@ -466,6 +476,27 @@ def _depth_and_pca(
         points_for_pca,
         uv_for_pca,
     )
+    if tuple(target_uv) != target_uv_direct:
+        raise RuntimeError(
+            "target point/UV correspondence mismatch: "
+            f"selected={target_uv_direct}, visualized={target_uv}"
+        )
+    _save_target_point_before_after(
+        shot_dir / "target_point_before_after.png",
+        color_np,
+        used_mask,
+        old_target_uv,
+        target_uv,
+        target,
+        target_info["book_up_vector"],
+        intr,
+    )
+    target_longitudinal = _target_longitudinal_log(
+        target_info,
+        target_uv,
+        old_target,
+        old_target_uv,
+    )
     _write_json(shot_dir / "depth_flattening_result.json", flatten_info)
     return {
         "roll_rad": roll,
@@ -473,6 +504,7 @@ def _depth_and_pca(
         "pred_book_width_mm": float(width_m * 1000.0),
         "width_info": width_info,
         "target_uv": list(target_uv),
+        "target_longitudinal": target_longitudinal,
         "point_counts": {
             "pointcloud_from_mask": int(points.shape[0]),
             "sent_to_pca": int(points_for_pca.shape[0]),
@@ -491,25 +523,12 @@ def run_capture_and_pca_offline_sam3_refined_median_depth(
     intr=None,
     depth_scale=None,
     depth_merge_tolerance_raw=30,
-    prepared=None,
-    ocr_session=None,
-    master_json=None,
+    selected_mask_override=None,
 ):
-    """Run one comparison mode on an existing RGB-D directory.
-
-    prepared に prepare_offline_shot() の戻り値を渡すと、query に依存しない
-    OCR と SAM3 マスク生成を省き、その生成物をコピーして使い回す。
-    None（既定）なら従来どおり毎回すべて計算する。
-
-    ocr_session に ocr_worker_session.OcrWorkerSession を渡すと、
-    使い捨てOCRサブプロセスの代わりに常駐workerでモデルを使い回す
-    （prepared 経由で使い回すときは無関係）。
-    """
+    """Run one comparison mode on an existing RGB-D directory."""
     if mode not in MODES:
         raise ValueError(f"unsupported mode {mode!r}; expected one of {sorted(MODES)}")
     if mode == "baseline":
-        if prepared is not None:
-            raise ValueError("baseline mode does not support prepared shot reuse")
         return stable.run_capture_and_pca_offline_no_mask_merge_no_side_filter(
             query,
             shot_dir,
@@ -520,45 +539,40 @@ def run_capture_and_pca_offline_sam3_refined_median_depth(
         )
 
     started = time.perf_counter()
-    # 2026-09-15、ユーザー要望: 推論時間の内訳（マッチング/マスク補正/深度PCA等）を
-    # フェーズごとに計測して残す。区間の開始/終了は、既存の処理の呼び出し直前・
-    # 直後にtime.perf_counter()を挟むだけで、処理の中身自体は変えていない。
-    timings: dict[str, float] = {}
-
-    t_setup = time.perf_counter()
     shot_dir = Path(shot_dir).expanduser().resolve()
-    color_np, depth_raw = _load_offline_rgbd(shot_dir)
-    if prepared is not None:
-        if intr is None:
-            intr = prepared["intr"]
-        if depth_scale is None:
-            depth_scale = prepared["depth_scale"]
+    color_np = cv2.imread(str(shot_dir / "after_init_rgb.png"), cv2.IMREAD_COLOR)
+    depth_raw = np.load(shot_dir / "after_init_depth.npy", allow_pickle=False)
+    if color_np is None:
+        raise FileNotFoundError(shot_dir / "after_init_rgb.png")
+    if depth_raw.shape != color_np.shape[:2]:
+        raise ValueError(f"RGB/depth shape mismatch: {color_np.shape}/{depth_raw.shape}")
     if intr is None or depth_scale is None:
         intr, depth_scale = stable._intrinsics()
-    timings["setup_seconds"] = time.perf_counter() - t_setup
+    current._save_camera_params_json(shot_dir, intr, depth_scale)
+    np.save(shot_dir / "after_init_depth_raw.npy", depth_raw)
+    _save_depth_visualization(shot_dir / "depth_raw_visualization.png", depth_raw)
 
-    t_query_independent = time.perf_counter()
-    if prepared is None:
-        masks, sam_data = _run_query_independent_stage(
-            shot_dir=shot_dir,
-            color_np=color_np,
-            depth_raw=depth_raw,
-            intr=intr,
-            depth_scale=depth_scale,
-            sam_device=sam_device,
-            depth_merge_tolerance_raw=depth_merge_tolerance_raw,
-            ocr_session=ocr_session,
-        )
-    else:
-        masks, sam_data = _reuse_prepared_shot(prepared, shot_dir)
-    # SAM3推論とOCRはこの区間の中で並行実行される(_run_query_independent_stage参照)。
-    # 個別の内訳はsam3_service_inference.json/ocr_runtime_info.jsonに既に記録されている。
-    timings["sam3_and_ocr_seconds"] = time.perf_counter() - t_query_independent
-
-    t_matching = time.perf_counter()
+    ocr_proc = current.start_ocr_subprocess(shot_dir)
+    print(f"[PARALLEL][{VARIANT}] OCR subprocess started")
+    runner = current._get_sam_runner_compat(
+        encoder_path="unused-by-sam3",
+        decoder_path="unused-by-sam3",
+        sam_device=sam_device,
+        use_cache=True,
+    )
+    rgb_pil = Image.fromarray(cv2.cvtColor(color_np, cv2.COLOR_BGR2RGB))
+    masks, sam_data = current._infer_masks_compat(
+        runner,
+        rgb_pil,
+        current._make_stage_save_cfg_compat(shot_dir),
+        depth_np_u16=depth_raw,
+        depth_merge_tolerance_raw=depth_merge_tolerance_raw,
+    )
+    ocr_stdout = current.wait_ocr_subprocess(ocr_proc, timeout=120.0)
+    if ocr_stdout.strip():
+        print(ocr_stdout, end="" if ocr_stdout.endswith("\n") else "\n")
     merged = current.merge_ocr_and_masks(
-        query=query, masks=masks, shot_dir=shot_dir, interactive=False, threshold=40,
-        master_json=master_json,
+        query=query, masks=masks, shot_dir=shot_dir, interactive=False, threshold=40
     )
     if not merged.get("results"):
         raise stable.TargetMaskSelectionError(
@@ -566,17 +580,16 @@ def run_capture_and_pca_offline_sam3_refined_median_depth(
         )
     selected_index = int(merged["sel_idx"])
     raw_mask = np.asarray(merged["mask01"], bool)
+    cv2.imwrite(
+        str(shot_dir / "original_prediction_mask.png"),
+        raw_mask.astype(np.uint8) * 255,
+    )
     score = float(sam_data[selected_index - 1]["score"])
-    timings["ocr_mask_matching_seconds"] = time.perf_counter() - t_matching
-
-    t_geometry = time.perf_counter()
     polygon, ocr_info = _selected_ocr_geometry(
         raw_mask, merged, color_np.shape[:2], shot_dir, query
     )
-    timings["ocr_geometry_seconds"] = time.perf_counter() - t_geometry
 
     use_refinement = mode in {"refine_only", "refine_and_median_flatten"}
-    t_refinement = time.perf_counter()
     refined, refinement, metrics = refine_selected_sam3_mask(
         raw_mask,
         ocr_polygon=polygon,
@@ -585,8 +598,43 @@ def run_capture_and_pca_offline_sam3_refined_median_depth(
         output_dir=shot_dir,
         mode=mode,
     )
-    timings["mask_refinement_seconds"] = time.perf_counter() - t_refinement
     used_mask = refined if use_refinement else raw_mask.copy()
+    if selected_mask_override is not None:
+        override = np.asarray(selected_mask_override, dtype=bool)
+        if override.shape != raw_mask.shape:
+            raise ValueError(
+                "selected_mask_override shape mismatch: "
+                f"{override.shape} / {raw_mask.shape}"
+            )
+        if not np.any(override):
+            raise ValueError("selected_mask_override is empty")
+        used_mask = override.copy()
+        cv2.imwrite(
+            str(shot_dir / "artificial_mask_used_for_depth.png"),
+            used_mask.astype(np.uint8) * 255,
+        )
+        # The existing SAM2-compatible terminal width stage reads this stable
+        # filename.  In ROC mode it must see the same artificial mask as the
+        # depth/PCA stage; the untouched SAM3 selection remains separately in
+        # original_prediction_mask.png.
+        cv2.imwrite(
+            str(shot_dir / "selected_mask_refined.png"),
+            used_mask.astype(np.uint8) * 255,
+        )
+        overlay = color_np.copy()
+        green = color_np.copy()
+        green[used_mask] = (0, 255, 0)
+        overlay = cv2.addWeighted(overlay, 0.65, green, 0.35, 0)
+        cv2.imwrite(
+            str(shot_dir / "selected_mask_refined_overlay.png"), overlay
+        )
+        refinement = dict(refinement)
+        refinement.update({
+            "roc_artificial_mask_override": True,
+            "refinement_applied_to_artificial_mask": False,
+            "final_mask_area_px": int(used_mask.sum()),
+        })
+        _write_json(shot_dir / "mask_refinement_result.json", refinement)
     if not use_refinement:
         refinement["mode"] = mode
         refinement["refinement_enabled"] = False
@@ -617,11 +665,13 @@ def run_capture_and_pca_offline_sam3_refined_median_depth(
         cv2.imwrite(str(shot_dir / "selected_mask_refined_overlay.png"), overlay)
         _write_json(shot_dir / "mask_refinement_result.json", refinement)
 
-    t_depth_pca = time.perf_counter()
+    anchor_source = used_mask if selected_mask_override is not None else raw_mask
     labels_count, labels = cv2.connectedComponents(
-        raw_mask.astype(np.uint8), connectivity=8
+        anchor_source.astype(np.uint8), connectivity=8
     )
-    anchor_mask = labels == int(refinement["anchor_component_id"])
+    component_areas = [int(np.count_nonzero(labels == i)) for i in range(1, labels_count)]
+    anchor_id = int(np.argmax(component_areas) + 1) if component_areas else 0
+    anchor_mask = labels == anchor_id
     compute = _depth_and_pca(
         mode=mode,
         shot_dir=shot_dir,
@@ -635,7 +685,6 @@ def run_capture_and_pca_offline_sam3_refined_median_depth(
         depth_scale=float(depth_scale),
         depth_merge_tolerance_raw=depth_merge_tolerance_raw,
     )
-    timings["depth_pca_width_seconds"] = time.perf_counter() - t_depth_pca
     ocr_result = json.loads((shot_dir / "ocr_result.json").read_text(encoding="utf-8"))
     selected_ocr = (ocr_info.get("selected_ocr_polygon") or {}).get("text")
     result = {
@@ -656,12 +705,11 @@ def run_capture_and_pca_offline_sam3_refined_median_depth(
         "kept_component_ids": refinement["kept_component_ids"],
         "removed_component_ids": refinement["removed_component_ids"],
         "raw_and_refined_mask_equal": bool(np.array_equal(raw_mask, used_mask)),
+        "roc_artificial_mask_override": selected_mask_override is not None,
         "fallback": refinement["fallback_to_raw_mask"],
         "mask_refinement": refinement,
         **{key: value for key, value in compute.items() if key != "final_depth"},
         "processing_seconds": float(time.perf_counter() - started),
-        "timings": timings,
-        "prepared_shot_reused": prepared is not None,
         "returned_shot_dir": str(shot_dir),
     }
     _write_json(shot_dir / "offline_recognition_result.json", result)
@@ -674,7 +722,6 @@ def run_capture_and_pca_sam3_refined_median_depth(
     *,
     mode=DEFAULT_MODE,
     shot_dir=None,
-    master_json=None,
 ):
     """Live-compatible public API. This function is not used by offline tests."""
     if shot_dir is None:
@@ -694,7 +741,6 @@ def run_capture_and_pca_sam3_refined_median_depth(
         mode=mode,
         intr=intr,
         depth_scale=depth_scale,
-        master_json=master_json,
     )
     return (
         float(result["roll_rad"]),

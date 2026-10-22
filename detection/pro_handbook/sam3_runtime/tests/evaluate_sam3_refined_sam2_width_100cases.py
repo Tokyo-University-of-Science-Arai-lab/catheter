@@ -13,12 +13,11 @@ import cv2
 import numpy as np
 
 from detection.pro_handbook.sam_py_demo.modules.sam2_compatible_geometry import (
-    MASK_PCA_WIDTH_MODE_GLOBAL,
     estimate_sam2_compatible_geometry,
 )
 
 
-BASE = Path("/home/book/pro_book/pro_hand_book_python")
+BASE = Path("/home/book/pro_book_SAM3/pro_hand_book_python")
 SOURCE = BASE / "captures/100test_offline_SAM3_debug_20260724_173921"
 PREVIOUS = BASE / "captures/100test_sam2_compatible_geometry_20260724_214950"
 MASTER = BASE / "master_20260216.json"
@@ -135,7 +134,6 @@ def main():
                     points,
                     camera,
                     selected_axis=refinement.get("axis_uv"),
-                    mask_width_mode=MASK_PCA_WIDTH_MODE_GLOBAL,
                     current_geometry=current,
                     geometry_mode="sam2_width_only",
                     debug_dir=debug_dir if index in FOCUS else None,

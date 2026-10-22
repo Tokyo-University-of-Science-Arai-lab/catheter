@@ -3,8 +3,7 @@
 # xarm7 モジュールのパスを明示的に追加
 # ==========================
 import sys
-from pathlib import Path
-sys.path.append(str(Path(__file__).resolve().parents[2]))
+sys.path.append("/home/book/pro_book_SAM3/pro_hand_book_python")
 
 # ==========================
 # import

@@ -386,7 +386,8 @@ def _resolve_ocr_subprocess_paths():
 
 
 def run_ocr_subprocess(shot_dir: Path):
-    OCR_PY, OCR_SCRIPT = _resolve_ocr_subprocess_paths()
+    OCR_PY = "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam_py_demo/OCR/.paadle_ocr/bin/python"
+    OCR_SCRIPT = "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam_py_demo/OCR/paddle_ocr_test.py"
 
     env = os.environ.copy()
     # PaddleOCR側が親プロセスのCUDA/cuBLASを拾って不安定になるのを避ける．
@@ -403,7 +404,8 @@ def start_ocr_subprocess(shot_dir: Path):
     OCR を非同期で開始して Popen を返す．
     後で communicate() / wait() して終了を待つ．
     """
-    OCR_PY, OCR_SCRIPT = _resolve_ocr_subprocess_paths()
+    OCR_PY = "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam_py_demo/OCR/.paadle_ocr/bin/python"
+    OCR_SCRIPT = "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam_py_demo/OCR/paddle_ocr_test.py"
 
     env = os.environ.copy()
     # PaddleOCR側が親プロセスのCUDA/cuBLASを拾って不安定になるのを避ける．
@@ -7167,6 +7169,33 @@ def _run_recognition_core_like_offline(
     }
     selected_depth_points_after_completion_info = selected_depth_points_after_info
 
+    # 原因解析用：Depth補正後に残った有効Depth点を色分け保存する．
+    selected_depth_points_after_info = _save_mask_depth_points_debug_image(
+        shot_dir=shot_dir,
+        color_np=color_np,
+        depth_np_u16=depth_masked,
+        mask01=mask01,
+        stem=f"mask{sel_idx}{result_suffix}_selected_after_depth_prefilter",
+        title="Selected mask depth points AFTER depth prefilter",
+    )
+    _save_step_projection(
+        "01",
+        "after_depth_median_pm3cm_prefilter",
+        mask01,
+        depth_masked,
+        note="選択SAMマスク内Depth中央値±3cmで外れ値除去した後の点群再投影．",
+    )
+
+    # ===== 5.7) 比較実験ではDepth後補完を行わない =====
+    # 指定フローでは「Depth中央値±3cm除外 → 長方形判定」へ進むため，
+    # 元コードにあるOCR軸中心帯での背表紙補完は無効化する．
+    spine_completion_info = {
+        "used": False,
+        "reason": "comparison flow: spine completion after depth prefilter is disabled",
+        "algorithm": "complete_spine_band_after_depth_prefilter",
+    }
+    selected_depth_points_after_completion_info = selected_depth_points_after_info
+
     depth_prefilter_info = {
         "enabled": True,
         "reason": "Depth median +/- tolerance is applied before rectangularity judgement.",
@@ -7657,8 +7686,8 @@ def run_capture_and_pca(
     height: int = 720,
     fps: int = 6,
     sam_device: str = "gpu",
-    encoder_path: str = "/home/book/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
-    decoder_path: str = "/home/book/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
+    encoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
+    decoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
     interactive: bool = True,
     use_persistent_runtime: bool = True,
     sam_pts_side: tuple[int, int] = (32, 8),
@@ -7734,8 +7763,8 @@ def run_capture_and_pca_offline(
     query: str,
     shot_dir: str | Path,
     sam_device: str = "gpu",
-    encoder_path: str = "/home/book/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
-    decoder_path: str = "/home/book/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
+    encoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
+    decoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
     interactive: bool = True,
     use_persistent_runtime: bool = True,
     sam_pts_side: tuple[int, int] = (32, 8),
@@ -7896,11 +7925,11 @@ def main():
 #     ap.add_argument("--sam_device", choices=["gpu", "cpu", "auto"], default="gpu")
 #     ap.add_argument(
 #         "--encoder",
-#         default="/home/book/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
+#         default="/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
 #     )
 #     ap.add_argument(
 #         "--decoder",
-#         default="/home/book/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
+#         default="/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
 #     )
 #     args = ap.parse_args()
 

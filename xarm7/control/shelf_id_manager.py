@@ -1,7 +1,11 @@
 # shelf_id_manager.py
 
 from std_msgs.msg import String
-
+from rclpy.qos import (
+    QoSProfile,
+    ReliabilityPolicy,
+    DurabilityPolicy,
+)
 
 class ShelfIDManager:
     """
@@ -112,20 +116,44 @@ class ShelfIDManager:
         """
         self.node = node
 
-        # Subscriptionを親ノードに作らせる
-        self.node.create_subscription(
-            String,
-            '/shelf_id',
-            self.shelf_callback,
-            10
-        )
-
+        # ==========================================
+        # 内部状態
+        # ==========================================
+        self.shelf_id = None
         self.B = None
         self.C = None
         self.side = None
         self.height = None
         self.tcp_z_offset = 0.0
         self.received = False
+
+        # ==================================================
+        # /shelf_id QoS
+        #
+        # manager側が最後にpublishした shelf_id を保持し、
+        # 統合プロセスが途中再起動しても受信できるようにする。
+        # ==================================================
+        shelf_id_qos = QoSProfile(
+            depth=1
+        )
+
+        shelf_id_qos.reliability = (
+            ReliabilityPolicy.RELIABLE
+        )
+
+        shelf_id_qos.durability = (
+            DurabilityPolicy.TRANSIENT_LOCAL
+        )
+
+        # Subscriptionを親ノードに作らせる
+        self.subscription = (
+            self.node.create_subscription(
+                String,
+                "/shelf_id",
+                self.shelf_callback,
+                shelf_id_qos,
+            )
+        )
 
     # ==========================
     # Callback
@@ -180,6 +208,66 @@ class ShelfIDManager:
             )
 
     # ==========================
+    # 任意の shelf_id を解析
+    # ==========================
+    def resolve_shelf_id(
+        self,
+        shelf_id: str,
+    ):
+        """
+        shelf_id文字列から
+        side / height / tcp_z_offset を取得する。
+
+        例:
+            1-1-2-1
+              B=1 -> right
+              C=2 -> height=440 mm
+        """
+
+        data = str(shelf_id).strip()
+        parts = data.split("-")
+
+        if len(parts) != 4:
+            raise ValueError(
+                f"Invalid shelf_id format: {data}"
+            )
+
+        A, B, C, D = parts
+
+        B = int(B)
+        C = int(C)
+
+        # B 偶奇 -> side
+        side = (
+            "left"
+            if B % 2 == 0
+            else "right"
+        )
+
+        # C -> 上下機構高さ
+        if C not in self.HEIGHT_MAP:
+            raise ValueError(
+                f"Invalid C value: {C}"
+            )
+
+        height = float(
+            self.HEIGHT_MAP[C]
+        )
+
+        tcp_z_offset = float(
+            self.TCP_Z_OFFSET_MAP.get(
+                C,
+                0.0,
+            )
+        )
+
+        return (
+            side,
+            height,
+            tcp_z_offset,
+        )
+
+    # ==========================
     # Getter
     # ==========================
     def get_side(self):
@@ -196,12 +284,13 @@ class ShelfIDManager:
 
     def reset(self):
         self.received = False
+        self.shelf_id = None
         self.B = None
         self.C = None
         self.side = None
         self.height = None
         self.tcp_z_offset = 0.0
-    
+        
     def get_tcp_z_offset(self):    # TCP微調整
         return self.tcp_z_offset
 

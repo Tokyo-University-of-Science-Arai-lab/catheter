@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import time
 from datetime import datetime
 from pathlib import Path
 
@@ -14,7 +13,6 @@ import numpy as np
 from . import get_book_points_no_mask_merge_no_side_filter as stable
 from .get_book_points_sam3_refined_median_depth import (
     CAPTURES_DIR,
-    prepare_offline_shot,
     run_capture_and_pca_offline_sam3_refined_median_depth,
 )
 from .modules.sam2_compatible_geometry import (
@@ -59,23 +57,10 @@ def run_capture_and_pca_offline_sam3_refined_sam2_width(
     intr=None,
     depth_scale=None,
     depth_merge_tolerance_raw=30,
-    prepared=None,
-    ocr_session=None,
-    master_json=None,
     mask_width_mode=DEFAULT_MASK_PCA_WIDTH_MODE,
+    selected_mask_override=None,
 ):
-    """Run current refine-only recognition, replacing only its returned width.
-
-    prepared には prepare_offline_shot() の戻り値を渡せる。同じ画像を複数の
-    query で評価するとき、query に依存しない OCR と SAM3 マスク生成を省く。
-
-    ocr_session には ocr_worker_session.OcrWorkerSession を渡せる。使い捨て
-    OCRサブプロセスの代わりに常駐workerでモデルを使い回す
-    （prepared 経由で使い回すときは無関係）。
-
-    mask_width_mode は幅測定の集計方法（sam2_compatible_geometry.py の
-    MASK_PCA_WIDTH_MODES）。OCR軸ではなくマスクPCA軸を使う。
-    """
+    """Run current refine-only recognition, replacing only its returned width."""
     shot_dir = Path(shot_dir).expanduser().resolve()
     base = run_capture_and_pca_offline_sam3_refined_median_depth(
         query,
@@ -85,9 +70,7 @@ def run_capture_and_pca_offline_sam3_refined_sam2_width(
         intr=intr,
         depth_scale=depth_scale,
         depth_merge_tolerance_raw=depth_merge_tolerance_raw,
-        prepared=prepared,
-        ocr_session=ocr_session,
-        master_json=master_json,
+        selected_mask_override=selected_mask_override,
     )
 
     mask_path = shot_dir / "selected_mask_refined.png"
@@ -114,10 +97,6 @@ def run_capture_and_pca_offline_sam3_refined_sam2_width(
         "target_point_m": list(base["point_3d"]),
         "target_pixel": list(base["target_uv"]),
     }
-    # 2026-09-15: このSAM2互換の幅再計算は base()(=processing_seconds)の
-    # 計測区間の外側で実行される。processing_secondsとelapsed_secの差の
-    # 大半はこの区間なので、ここも個別に計測してtimingsに残す。
-    t_sam2_width = time.perf_counter()
     width_geometry = estimate_sam2_compatible_geometry(
         mask > 0,
         rgb,
@@ -132,14 +111,11 @@ def run_capture_and_pca_offline_sam3_refined_sam2_width(
         geometry_mode="sam2_width_only",
         debug_dir=shot_dir / "sam2_width_debug",
     )
-    sam2_width_geometry_seconds = time.perf_counter() - t_sam2_width
     width_mm = float(width_geometry["width"]["width_mm"])
 
     # Width-only contract: these values are copied directly from the current
     # refine-only path and are never replaced by compatibility candidates.
     result = dict(base)
-    result["timings"] = dict(base.get("timings") or {})
-    result["timings"]["sam2_width_geometry_seconds"] = sam2_width_geometry_seconds
     result.update(
         {
             "variant": VARIANT,
@@ -152,16 +128,25 @@ def run_capture_and_pca_offline_sam3_refined_sam2_width(
             "point_3d": list(base["point_3d"]),
             "target_uv": list(base["target_uv"]),
             "width_input_mask": "selected_mask_refined.png",
-            "selected_width_axis_source": width_geometry["selected_width_axis_source"],
+            "selected_width_axis_source": width_geometry[
+                "selected_width_axis_source"
+            ],
             "mask_pca_axis_uv": width_geometry["mask_pca_axis_uv"],
-            "mask_pca_axis_angle_deg": width_geometry["mask_pca_axis_angle_deg"],
+            "mask_pca_axis_angle_deg": width_geometry[
+                "mask_pca_axis_angle_deg"
+            ],
             "mask_pca_eigenvalues": width_geometry["mask_pca_eigenvalues"],
-            "mask_pca_eigenvalue_ratio": width_geometry["mask_pca_eigenvalue_ratio"],
+            "mask_pca_eigenvalue_ratio": width_geometry[
+                "mask_pca_eigenvalue_ratio"
+            ],
             "mask_pca_pixel_count": width_geometry["mask_pca_pixel_count"],
             "ocr_axis_uv": width_geometry["ocr_axis_uv"],
             "ocr_axis_angle_deg": width_geometry["ocr_axis_angle_deg"],
-            "ocr_mask_axis_angle_diff_deg": width_geometry["ocr_mask_axis_angle_diff_deg"],
+            "ocr_mask_axis_angle_diff_deg": width_geometry[
+                "ocr_mask_axis_angle_diff_deg"
+            ],
             "pixel_width": width_geometry["pixel_width"],
+            "width_mm": width_geometry["width_mm"],
             "invariance": {
                 "refined_mask_sha256_before_width": mask_sha,
                 "refined_mask_sha256_after_width": _sha256(mask_path),
@@ -189,7 +174,6 @@ def run_capture_and_pca_sam3_refined_sam2_width(
     sam_device="gpu",
     *,
     shot_dir=None,
-    master_json=None,
     mask_width_mode=DEFAULT_MASK_PCA_WIDTH_MODE,
 ):
     """Live-compatible API; capture once, then run the offline width-only path."""
@@ -203,15 +187,21 @@ def run_capture_and_pca_sam3_refined_sam2_width(
     _, _, intr, depth_scale, _ = (
         stable.capture_rgbd_once_no_mask_merge_no_side_filter(shot_dir)
     )
+    selected_mask_override = None
+    from detection.pro_handbook.thesis import roc_live
+    if roc_live.active("retrieval"):
+        selected_mask_override = roc_live.prepare_retrieval_override(shot_dir)
     result = run_capture_and_pca_offline_sam3_refined_sam2_width(
         query,
         shot_dir,
         sam_device=sam_device,
         intr=intr,
         depth_scale=depth_scale,
-        master_json=master_json,
         mask_width_mode=mask_width_mode,
+        selected_mask_override=selected_mask_override,
     )
+    if roc_live.active("retrieval"):
+        roc_live.set_retrieval_result_context(shot_dir)
     return (
         float(result["roll_rad"]),
         np.asarray(result["point_3d"], dtype=float),

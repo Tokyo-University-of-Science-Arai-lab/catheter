@@ -97,7 +97,7 @@ def barcode_inference(barcode_number, image_path): #写真読み込む&バーコ
     #sobely = cv2.Sobel(img, cv2.CV_64F, 0, 1, ksize=3)
     #sobel_combined = cv2.convertScaleAbs(cv2.magnitude(sobelx, sobely))
     #canny = cv2.Canny(img, 100, 200)
-    _path = "/home/book/pro_book/pro_hand_book_python/captures/20260119_134439/bbox.png"
+    _path = "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260119_134439/bbox.png"
     # 解码图像　写真を解析（元コード同様 binary を使う）
     decode_data = decode(img)
     print("decode_data list", decode_data)
@@ -119,65 +119,321 @@ def barcode_inference(barcode_number, image_path): #写真読み込む&バーコ
     print("no barcode matched")   
     return False, None
 
-def barcode_perception(barcode_number, img): #写真読み込む&バーコード認識をする関数
+import cv2
+from pyzbar.pyzbar import decode
 
-    #img_path = Path(shot_dir) / "before_init_rgb.png"
-    #img = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
-    #if img is None:
-    #    return False
+def barcode_perception(
+    barcode_number,
+    img,
+    debug_dir=None,
+):
+    """
+    Morphology処理後の画像のみを使って
+    バーコードを認識する。
 
-    # 读取图像　写真を読み取る(画像処理)
-    # contrast_img = cv2.convertScaleAbs(img, alpha=1.5, beta=0)
-    blur = cv2.GaussianBlur(img, (3, 3), 0)
-    # sharpened = cv2.addWeighted(blur, 1.5, cv2.GaussianBlur(img, (0, 0), 3), -0.5, 0)
-    # _, binary = cv2.threshold(sharpened, 127, 255, cv2.THRESH_BINARY)
-    #clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-    #clahe_img = clahe.apply(img)
-    #laplacian_raw = cv2.Laplacian(img, cv2.CV_64F)
-    #laplacian = cv2.convertScaleAbs(laplacian_raw)
-    #sobelx = cv2.Sobel(img, cv2.CV_64F, 1, 0, ksize=3)
-    #sobely = cv2.Sobel(img, cv2.CV_64F, 0, 1, ksize=3)
-    #sobel_combined = cv2.convertScaleAbs(cv2.magnitude(sobelx, sobely))
-    #canny = cv2.Canny(img, 100, 200)
+    Returns
+    -------
+    ("success", Decoded)
+    ("wrong_barcode", list[Decoded])
+    ("no_barcode", None)
+    ("error", None)
+    """
 
-    # 解码图像　写真を解析（元コード同様 binary を使う）
-    decode_data = decode(blur)
+    # =====================================
+    # 入力確認
+    # =====================================
+    if img is None:
+        print(
+            "[ERROR] "
+            "barcode_perception(): img is None"
+        )
+        return "error", None
 
-    # ===== 追加ログ（ここだけ改良）=====
-    target = str(barcode_number)
+    if (
+        not hasattr(img, "size")
+        or img.size == 0
+    ):
+        print(
+            "[ERROR] "
+            "barcode_perception(): img is empty"
+        )
+        return "error", None
 
-    print("\n===== BARCODE CHECK =====")
-    print("TARGET        :", repr(target))
-    print("NUM DETECTED  :", len(decode_data))
-    print("decode_data list:", decode_data)
-    print("------------------------")
-    # ==================================
+    if barcode_number is None:
+        target = None
+    else:
+        target = str(
+            barcode_number
+        ).strip()
 
-    # 入力の barcode_number と一致するものがあれば True
-    for i, barcode_data in enumerate(decode_data):
-        bar_code_script = barcode_data.data.decode("utf-8")
+    try:
+        # =====================================
+        # 1. Gray
+        # =====================================
+        if len(img.shape) == 3:
 
-        # ===== 追加ログ =====
-        match = (bar_code_script.strip() == target.strip())
+            if img.shape[2] == 4:
+                gray = cv2.cvtColor(
+                    img,
+                    cv2.COLOR_BGRA2GRAY,
+                )
 
-        print(f"[{i}] DETECTED :", repr(bar_code_script))
-        print(f"[{i}] MATCH    :", match)
-        print(f"[{i}] TYPE     :", barcode_data.type)
-        print(f"[{i}] POS      :", barcode_data.rect)
-        print("------------------------")
-        # ===================
+            else:
+                gray = cv2.cvtColor(
+                    img,
+                    cv2.COLOR_BGR2GRAY,
+                )
 
-        if bar_code_script == str(barcode_number):
-            print(">>> MATCH FOUND <<<\n")
-            return True, barcode_data
+        else:
+            gray = img.copy()
 
-        pass    
+        # =====================================
+        # 2. ノイズ除去
+        # =====================================
+        denoised = cv2.medianBlur(
+            gray,
+            3,
+        )
 
-    print(">>> NO MATCH <<<\n")
-    return False, decode_data
+        # =====================================
+        # 3. Adaptive Threshold
+        # =====================================
+        binary = cv2.adaptiveThreshold(
+            denoised,
+            255,
+            cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+            cv2.THRESH_BINARY,
+            71,
+            9,
+        )
+
+        # =====================================
+        # 4. Morphology
+        #
+        # 黒バーを一度白へ反転して、
+        # CLOSEで切れた線を補強する
+        # =====================================
+        binary_inv = cv2.bitwise_not(
+            binary
+        )
+
+        kernel = cv2.getStructuringElement(
+            cv2.MORPH_RECT,
+            (3, 3),
+        )
+
+        reinforced_inv = cv2.morphologyEx(
+            binary_inv,
+            cv2.MORPH_CLOSE,
+            kernel,
+            iterations=1,
+        )
+
+        # 黒バー / 白背景へ戻す
+        morph = cv2.bitwise_not(
+            reinforced_inv
+        )
+
+        # =====================================
+        # Morphology結果だけ保存
+        # =====================================
+        if debug_dir is not None:
+
+            debug_dir = Path(
+                debug_dir
+            )
+
+            debug_dir.mkdir(
+                parents=True,
+                exist_ok=True,
+            )
+
+            save_path = (
+                debug_dir
+                / "morph.png"
+            )
+
+            ok = cv2.imwrite(
+                str(save_path),
+                morph,
+            )
+
+            if ok:
+                print(
+                    "[BARCODE DEBUG] "
+                    f"saved: {save_path}"
+                )
+            else:
+                print(
+                    "[BARCODE DEBUG] "
+                    f"save failed: {save_path}"
+                )
+
+        # =====================================
+        # Morphology画像だけでdecode
+        # =====================================
+        decode_data = decode(
+            morph
+        )
+
+    except Exception as e:
+
+        print(
+            "[ERROR] "
+            "Barcode preprocessing/decode failed:",
+            repr(e),
+        )
+
+        return "error", None
+
+    print("")
+    print(
+        "===== BARCODE CHECK ====="
+    )
+    print(
+        "TARGET       :",
+        repr(target),
+    )
+    print(
+        "NUM DETECTED :",
+        len(decode_data),
+    )
+    print(
+        "METHOD       : morphology"
+    )
+    print(
+        "-------------------------"
+    )
+
+    # =====================================
+    # バーコードなし
+    # =====================================
+    if not decode_data:
+
+        print(
+            ">>> BARCODE NOT DETECTED <<<"
+        )
+
+        return (
+            "no_barcode",
+            None,
+        )
+
+    valid_decode_count = 0
+
+    # =====================================
+    # 検出バーコードを確認
+    # =====================================
+    for i, barcode_data in enumerate(
+        decode_data
+    ):
+
+        try:
+            raw_data = (
+                barcode_data.data
+            )
+
+            if isinstance(
+                raw_data,
+                (bytes, bytearray),
+            ):
+
+                detected = (
+                    raw_data.decode(
+                        "utf-8",
+                        errors="replace",
+                    ).strip()
+                )
+
+            else:
+                detected = str(
+                    raw_data
+                ).strip()
+
+            valid_decode_count += 1
+
+        except Exception as e:
+
+            print(
+                f"[{i}] "
+                "DECODE ERROR:",
+                repr(e),
+            )
+
+            continue
+
+        match = (
+            target is None
+            or detected == target
+        )
+
+        print(
+            f"[{i}] DETECTED :",
+            repr(detected),
+        )
+
+        print(
+            f"[{i}] MATCH    :",
+            match,
+        )
+
+        print(
+            f"[{i}] TYPE     :",
+            getattr(
+                barcode_data,
+                "type",
+                None,
+            ),
+        )
+
+        print(
+            f"[{i}] POS      :",
+            getattr(
+                barcode_data,
+                "rect",
+                None,
+            ),
+        )
+
+        print(
+            "-------------------------"
+        )
+
+        if match:
+
+            print(
+                ">>> BARCODE SUCCESS <<<"
+            )
+
+            return (
+                "success",
+                barcode_data,
+            )
+
+    if valid_decode_count == 0:
+
+        print(
+            ">>> BARCODE DATA "
+            "PROCESSING ERROR <<<"
+        )
+
+        return (
+            "error",
+            None,
+        )
+
+    print(
+        ">>> BARCODE DETECTED, "
+        "BUT WRONG BARCODE <<<"
+    )
+
+    return (
+        "wrong_barcode",
+        decode_data,
+    )
 
 if __name__ == '__main__':
-    image_path = Path("/home/book/pro_book/pro_hand_book_python/captures/20260119_134439/book_barcode_capture_20260119_134520.png")
-    #image_path = "/home/book/pro_book/pro_hand_book_python/captures/20251224_155932/before_init_rgb.png"
+    image_path = Path("/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260119_134439/book_barcode_capture_20260119_134520.png")
+    #image_path = "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20251224_155932/before_init_rgb.png"
     bar_code = "15 14"
     barcode_inference(bar_code, image_path)

@@ -5,6 +5,7 @@ from pathlib import Path
 import time
 from xarm7.control.util import convert
 from rclpy.action import ActionClient
+from rclpy.executors import SingleThreadedExecutor
 import rclpy
 from xarm7_moveit_msgs.action import MoveTCP
 
@@ -161,8 +162,17 @@ PLACING_FOR_TEST_Q = [
     44.6,
     189.4
 ] # deg
-# INIT_Q_A5_OFFSET = [
-#     ,,,,,,]  # deg
+
+
+CAPTURE_RIGHT_STRAGE = [
+    88.2,
+    -55.2,
+    171.3,
+    65.1,
+    40.1,
+    11.6,
+    44.4,
+]
 
 DISTANCE_BOOKSHELF = np.radians(60.0)
 INSERT_CONTAINER = -330
@@ -183,6 +193,7 @@ J_ACC_1 = 2.0
 SECOND_POSE_DX = 177.5
 #SECOND_POSE_DX = 227.5
 INSERT_DX = 90.0
+INSERT_DZ = 70.0
 RETRIEVAL_DX = SECOND_POSE_DX + INSERT_DX 
 PASS_POLL_DY = 500.0
 PASS_POLL_DX = -60.0
@@ -193,7 +204,7 @@ Z_OFFSET = 0.0
 # storage 全部で 420mm 前後
 STORAGE_INSERT = 290
 SPACER_INSERT_DX = 100
-INSERT_BOOK_TIP_DX = 90
+INSERT_BOOK_TIP_DX = 80
 # INSERT_BOOK_FULL_DX = STORAGE_INSERT - SPACER_INSERT_DX - INSERT_BOOK_TIP_DX
 PLACE_BOOK_DZ = -5.0
 INSERT_BOOK_FULL_DX = 100
@@ -201,6 +212,155 @@ INSERT_BOOK_FULL_DX = 100
 def _wrap_to_pi(rad: float) -> float:
         """角度差を [-pi, pi] に正規化（回転の無駄な大回りを避ける）"""
         return float((rad + np.pi) % (2.0 * np.pi) - np.pi)
+
+
+class JointCurrentLogger:
+    """
+    把持・取り出し中の全関節電流をバックグラウンドで記録する。
+
+    xArm本体の保護停止（エラー31など）でプログラムが強制終了されても
+    データが残るよう、1サンプルごとにCSVへ書き込んでflushする。
+    """
+
+    SUMMARY_PATH = (
+        "/home/book/pro_book_SAM3/pro_hand_book_python/captures/"
+        "joint_current_summary.csv"
+    )
+
+    def __init__(self, xarm_api, log_dir, roll_deg=None,
+                 sample_interval: float = 0.02):
+        import threading
+        from datetime import datetime as _datetime
+
+        self.arm = xarm_api
+        self.roll_deg = roll_deg
+        self.sample_interval = sample_interval
+        self.phase = "start"
+        self.ts = _datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.csv_path = None
+        if log_dir is not None:
+            log_dir_path = Path(log_dir)
+            log_dir_path.mkdir(parents=True, exist_ok=True)
+            self.csv_path = log_dir_path / f"joint_current_log_{self.ts}.csv"
+        self.max_abs = [0.0] * 7
+        self.max_phase = [""] * 7
+        self.first_error = None  # (elapsed, phase, error_code)
+        self._stop_event = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _read_settings(self):
+        """衝突感度・TCP荷重（読むだけで設定は変えない）"""
+        try:
+            sensitivity = self.arm.collision_sensitivity
+        except Exception as e:
+            sensitivity = f"error:{e}"
+        try:
+            tcp_load = self.arm.tcp_load
+        except Exception as e:
+            tcp_load = f"error:{e}"
+        return sensitivity, tcp_load
+
+    def start(self):
+        self.sensitivity, self.tcp_load = self._read_settings()
+        print(
+            "[JOINT LOG] start: "
+            f"collision_sensitivity={self.sensitivity}, "
+            f"tcp_load={self.tcp_load}"
+        )
+        self._thread.start()
+        return self
+
+    def set_phase(self, phase: str):
+        self.phase = phase
+
+    def _run(self):
+        import csv
+
+        f = None
+        writer = None
+        if self.csv_path is not None:
+            f = self.csv_path.open("w", newline="", encoding="utf-8")
+            writer = csv.writer(f)
+            writer.writerow(["roll_deg", "collision_sensitivity", "tcp_load"])
+            writer.writerow([self.roll_deg, self.sensitivity, self.tcp_load])
+            writer.writerow([])
+            writer.writerow(
+                ["elapsed_sec", "phase", "state", "error_code", "warn_code"]
+                + [f"J{i}_current" for i in range(1, 8)]
+            )
+            f.flush()
+
+        start_time = time.monotonic()
+        try:
+            while not self._stop_event.is_set():
+                elapsed = time.monotonic() - start_time
+                currents = self.arm.currents
+                if currents is None or len(currents) < 7:
+                    currents = [float("nan")] * 7
+                currents = [float(c) for c in currents[:7]]
+                state = self.arm.state
+                error_code = self.arm.error_code
+                warn_code = self.arm.warn_code
+
+                for i, c in enumerate(currents):
+                    if math.isfinite(c) and abs(c) > self.max_abs[i]:
+                        self.max_abs[i] = abs(c)
+                        self.max_phase[i] = self.phase
+
+                if error_code != 0 and self.first_error is None:
+                    self.first_error = (elapsed, self.phase, error_code)
+                    print(
+                        "[JOINT LOG] xArm error detected: "
+                        f"code={error_code}, phase={self.phase}, "
+                        f"currents={[round(c, 3) for c in currents]}"
+                    )
+
+                if writer is not None:
+                    writer.writerow(
+                        [f"{elapsed:.3f}", self.phase, state,
+                         error_code, warn_code] + currents
+                    )
+                    f.flush()
+
+                time.sleep(self.sample_interval)
+        finally:
+            if f is not None:
+                f.close()
+
+    def stop(self, result: str):
+        """記録を止めて、要約CSVへ1行追記する"""
+        import csv
+
+        self._stop_event.set()
+        self._thread.join(timeout=1.0)
+
+        summary_path = Path(self.SUMMARY_PATH)
+        summary_path.parent.mkdir(parents=True, exist_ok=True)
+        summary_exists = summary_path.exists()
+        err_elapsed, err_phase, err_code = (
+            self.first_error if self.first_error else ("", "", 0)
+        )
+        with summary_path.open("a", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            if not summary_exists:
+                writer.writerow(
+                    ["timestamp", "roll_deg", "result",
+                     "collision_sensitivity", "tcp_load",
+                     "error_code", "error_phase", "error_elapsed_sec"]
+                    + [f"J{i}_max_abs" for i in range(1, 8)]
+                    + [f"J{i}_max_phase" for i in range(1, 8)]
+                    + ["detail_csv_path"]
+                )
+            writer.writerow(
+                [self.ts, self.roll_deg, result,
+                 self.sensitivity, self.tcp_load,
+                 err_code, err_phase, err_elapsed]
+                + [round(v, 4) for v in self.max_abs]
+                + self.max_phase
+                + [str(self.csv_path)]
+            )
+        print(f"[JOINT LOG] saved: {self.csv_path}")
+        print(f"[JOINT SUMMARY] appended: {summary_path}")
 
 
 class XArm7:
@@ -254,8 +414,19 @@ class XArm7:
     def _get_joint_angle(self, is_radian: bool = True):
         code, angles = self.arm.get_servo_angle(is_radian=is_radian)  # angles: list（7軸なら7要素）
         if code != 0:
-            raise RuntimeError(f"get_position failed, code={code}")
-        return angles[:7]
+            raise RuntimeError(f"get_servo_angle failed, code={code}")
+
+        if not isinstance(angles, (list, tuple, np.ndarray)):
+            raise RuntimeError(
+                f"invalid servo angle response: {angles!r}"
+            )
+
+        if len(angles) < 7:
+            raise RuntimeError(
+                f"servo angle response has too few elements: {angles!r}"
+            )
+
+        return list(angles[:7])
         
 
     def _moveJ(self, joints, velocity, acceleration, asynchronous: bool = False):
@@ -305,7 +476,6 @@ class XArm7:
                         velocity: float = J_VEL_1,
                         acceleration: float = J_ACC_1,
                         asynchronous: bool = False):
-        """UR版 moveJ_to_init_Q"""
         joints_deg = CAPTURE_RIGHT
         joints_rad = convert.deg_to_rad(joints_deg)
         return self._moveJ(joints_rad, velocity, acceleration, asynchronous)
@@ -314,8 +484,15 @@ class XArm7:
                         velocity: float = J_VEL_1,
                         acceleration: float = J_ACC_1,
                         asynchronous: bool = False):
-        """UR版 moveJ_to_init_Q"""
         joints_deg = CAPTURE_LEFT
+        joints_rad = convert.deg_to_rad(joints_deg)
+        return self._moveJ(joints_rad, velocity, acceleration, asynchronous)
+
+    def moveJ_to_capture_right_strage(self,
+                        velocity: float = J_VEL_1,
+                        acceleration: float = J_ACC_1,
+                        asynchronous: bool = False):
+        joints_deg = CAPTURE_RIGHT_STRAGE
         joints_rad = convert.deg_to_rad(joints_deg)
         return self._moveJ(joints_rad, velocity, acceleration, asynchronous)
     
@@ -494,11 +671,11 @@ class XArm7:
         x_offset_mm = -8
 
         if side == "right":
-            roll_micro_calib_mm = -1.5 * max(0.0, abs(d_roll_rad) / np.deg2rad(60))
-            roll_calib_right = -2.6618 * d_roll_rad**2 + 8.2786 * d_roll_rad + 3.7139 + roll_micro_calib_mm
+            roll_micro_calib_mm = 1.5 * max(0.7, abs(d_roll_rad) / np.deg2rad(60))
+            roll_calib_right = -2.6618 * d_roll_rad**2 - 1.3218 * d_roll_rad + 2.5725 - roll_micro_calib_mm #-2.6618 * d_roll_rad**2 + 8.2786 * d_roll_rad + 3.7139 - roll_micro_calib_mm
             target_position_calib_right = 0
             calib_rad_roll = 0.0016*d_roll_rad**2 + 0.0036*d_roll_rad - 0.0294  #先こっちやる
-            calib_rad_y = 0#-9e-8 *y**2 - 0.0001 *y - 0.0367 #先こっちやる
+            calib_rad_y = 0 #-9e-8 *y**2 - 0.0001 *y - 0.0367 #先こっちやる
 
 
             x_offset_mm *= right
@@ -517,7 +694,7 @@ class XArm7:
 
         target_pose = [
             float(p_robot_mm[0] + x_offset_mm),
-            float(p_robot_mm[1] + y_offset_mm  ),
+            float(p_robot_mm[1] + y_offset_mm - 2),
             float(p_robot_mm[2]),
             float(curr[3] + d_roll_rad + calib_rad ),
             float(curr[4]),
@@ -579,101 +756,7 @@ class XArm7:
 
         return ret
 
-    def move_to_storage_target_xyz_and_roll(
-        self,
-        p_robot_mm: np.ndarray,
-        d_roll_rad: float,
-        side: str = "right",
-        x_offset_mm: float = 0.0,
-        y_offset_mm: float = 0.0,
-        z_offset_mm: float = 0.0,
-        roll_scale: float = 1.0,
-        sleep_s: float = 0.02,
-    ):
-        """
-        入庫用：認識した収納ターゲットXYZへリーチングする関数
 
-        p_robot_mm:
-            cam_mm_to_robot_mm() で変換済みのロボットベース座標 [x,y,z] [mm]
-
-        d_roll_rad:
-            認識した本/隙間の傾き角 [rad]
-
-        side:
-            "right" or "left"
-
-        approach_offset_mm:
-            挿入方向に対して少し手前に止めたい場合のオフセット
-            最初は 0.0 推奨
-
-        y_offset_mm, z_offset_mm:
-            実機合わせ込み用の微調整値
-
-        roll_scale:
-            角度方向が逆なら -1.0 にする
-        """
-
-        p_robot_mm = np.asarray(p_robot_mm, dtype=np.float64).reshape(3)
-
-        if side not in ["right", "left"]:
-            raise ValueError("side must be 'right' or 'left'")
-
-        curr = self.get_tcp_pose(is_radian=True)
-        curr_xyz = np.array(curr[:3], dtype=np.float64)
-
-        target_xyz = p_robot_mm.copy()
-
-        # sideごとの挿入手前オフセット
-        # どの軸が「棚へ近づく方向」かは実機座標に合わせて確認。
-        # ここでは仮にX方向を手前/奥方向としている。
-        if side == "right":
-            target_xyz[0] += 0#-100
-            target_xyz[1] += 0
-            target_xyz[2] += 0
-
-
-        elif side == "left":
-            target_xyz[0] += 0
-            target_xyz[1] += 0
-            target_xyz[2] += 0
-
-        dxyz = target_xyz - curr_xyz
-
-        print("========== STORAGE REACHING ==========")
-        print("[STORAGE] curr_xyz     =", curr_xyz)
-        print("[STORAGE] target_xyz   =", target_xyz)
-        print("[STORAGE] dxyz         =", dxyz)
-        print("[STORAGE] d_roll_rad   =", d_roll_rad)
-        print("[STORAGE] d_roll_deg   =", np.degrees(d_roll_rad))
-        print("======================================")
-
-        self.moveL_relative(
-            [
-                0.0,
-                float(dxyz[1]),
-                float(dxyz[2]),
-                float(roll_scale * d_roll_rad),
-                0.0,
-                0.0,
-            ],
-        )
-
-
-        self.moveL_relative(
-            [
-                float(dxyz[0])-100,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-            ],
-
-            asynchronous=False
-        )
-
-        time.sleep(sleep_s)
-        return 0
 
     def moveL_to_2nd_pos_with_offset(self,
                                      velocity: float = TCP_VEL_1,
@@ -732,6 +815,8 @@ class XArm7:
         retry_y_offset_mm: float = 0.0,
         retry_move_speed: float = 120.0,
         retry_move_acceleration: float = 80.0,
+        log_dir=None, 
+        roll_deg=None,
     ):
         """
         左右の書架への挿入中にJ1電流を監視する。
@@ -792,6 +877,72 @@ class XArm7:
         import time
 
         arm = self.arm
+        
+        # 電流ログ用リスト
+        current_log = []   
+
+        # ==================================================
+        # 電流ログ保存
+        # ==================================================
+        def save_current_log(result_reason):
+            if log_dir is None:
+                return None
+
+            import csv
+            from pathlib import Path as _Path
+            from datetime import datetime as _datetime
+
+            log_dir_path = _Path(log_dir)
+            log_dir_path.mkdir(parents=True, exist_ok=True)
+
+            ts = _datetime.now().strftime("%Y%m%d_%H%M%S")
+            csv_path = log_dir_path / f"j1_current_log_{ts}.csv"
+
+            with csv_path.open("w", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow(["roll_deg", "result", "max_j1_current_abs"])
+                writer.writerow([
+                    roll_deg,
+                    result_reason,
+                    max_j1_current_abs,
+                ])
+                writer.writerow([])
+                writer.writerow(["elapsed_sec", "j1_current_raw", "j1_current_abs"])
+                for row in current_log:
+                    writer.writerow(row)
+
+            print(f"[CURRENT LOG] saved: {csv_path}")
+            
+            # ==================================================
+            # サマリーCSVへ追記
+            # ==================================================
+            summary_path = _Path(
+                "/home/book/pro_book_SAM3/pro_hand_book_python/captures/j1_current_summary.csv"
+            )
+            summary_path.parent.mkdir(parents=True, exist_ok=True)
+            summary_exists = summary_path.exists()
+
+            with summary_path.open("a", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                if not summary_exists:
+                    writer.writerow([
+                        "timestamp",
+                        "roll_deg",
+                        "result",
+                        "max_j1_current_abs",
+                        "detail_csv_path",
+                    ])
+                writer.writerow([
+                    ts,
+                    roll_deg,
+                    result_reason,
+                    max_j1_current_abs,
+                    str(csv_path),
+                ])
+
+            print(f"[SUMMARY LOG] appended: {summary_path}")
+            
+            return csv_path
 
         # ==================================================
         # 入力値確認
@@ -1136,6 +1287,11 @@ class XArm7:
                 max_j1_current_abs,
                 float(j1_current_abs),
             )
+            
+            # 時系列ログに記録
+            current_log.append(
+                (elapsed, j1_current, j1_current_abs)
+            )
 
             if j1_current_abs > j1_threshold:
                 trigger_count += 1
@@ -1159,6 +1315,8 @@ class XArm7:
                 retry_target_pose = (
                     move_to_retry_recognition_pose()
                 )
+
+                save_current_log("current_threshold")
 
                 return {
                     "ok": False,
@@ -1203,6 +1361,9 @@ class XArm7:
                 moving_detected
                 and moving is False
             ):
+                
+                save_current_log("completed")
+
                 return {
                     "ok": True,
                     "reason": "completed",
@@ -1217,6 +1378,9 @@ class XArm7:
                 and not moving_detected
                 and moving is False
             ):
+
+                save_current_log("completed")
+
                 return {
                     "ok": True,
                     "reason": "completed",
@@ -1227,6 +1391,8 @@ class XArm7:
 
             if elapsed >= timeout:
                 stop_motion()
+
+                save_current_log("timeout")
 
                 return {
                     "ok": False,
@@ -1272,6 +1438,13 @@ class XArm7:
             acceleration=acceleration,
             asynchronous=asynchronous,
         )
+
+    def start_joint_current_log(self, log_dir, roll_deg=None,
+                                sample_interval: float = 0.02):
+        """把持・取り出し中の全関節電流の記録を開始する"""
+        return JointCurrentLogger(
+            self.arm, log_dir, roll_deg, sample_interval
+        ).start()
 
     def moveL_post_grasp_right(self,
                          velocity: float = TCP_VEL_1,
@@ -1403,9 +1576,646 @@ class XArm7:
         )
     
    
-
-
 # Storage -----------------------------------------------------------------------------------------------------------------------------
+    def moveL_to_storage_insert_z(
+        self,
+        velocity: float = TCP_VEL_1,
+        acceleration: float = TCP_ACC_2,
+        asynchronous: bool = False,
+    ):
+        insert_dx = INSERT_DZ * (4.0 / 15.0)
+
+        next_pose_relative = [
+            +insert_dx,
+            0.0,
+            -INSERT_DZ,
+            0.0,
+            0.0,
+            0.0,
+        ]
+
+        print(
+            f"[STORAGE INSERT XZ] "
+            f"dX={insert_dx:+.2f} mm, "
+            f"dZ={-INSERT_DZ:+.2f} mm"
+        )
+
+        return self.moveL_relative(
+            next_pose_relative,
+            velocity=velocity,
+            acceleration=acceleration,
+            asynchronous=asynchronous,
+        )
+
+
+    def moveL_to_storage_retract_z(
+        self,
+        velocity: float = TCP_VEL_1,
+        acceleration: float = TCP_ACC_2,
+        asynchronous: bool = False,
+    ):
+        """
+        入庫用引き抜き。
+        Z方向へ INSERT_DZ + 50 mm 戻し、
+        そのZ移動量の4/15だけ -X方向へ同時移動する。
+        """
+
+        retract_dz = INSERT_DZ + 50.0
+        retract_dx = retract_dz * (4.0 / 15.0)
+
+        next_pose_relative = [
+            -retract_dx,
+            0.0,
+            +retract_dz,
+            0.0,
+            0.0,
+            0.0,
+        ]
+
+        print(
+            f"[STORAGE RETRACT XZ] "
+            f"dX={-retract_dx:+.2f} mm, "
+            f"dZ={retract_dz:+.2f} mm"
+        )
+
+        return self.moveL_relative(
+            next_pose_relative,
+            velocity=velocity,
+            acceleration=acceleration,
+            asynchronous=asynchronous,
+        )
+
+
+    def moveL_to_storage_insert_z_with_current_monitor(
+        self,
+        retry_capture_pose,
+        retry_reaching_x_mm: float,
+        velocity: float = TCP_VEL_1,
+        acceleration: float = TCP_ACC_2,
+        j1_threshold: float = 2.8,
+        j2_threshold: float = 7.6,
+        required_count: int = 1,
+        sample_interval: float = 0.02,
+        timeout: float = 10.0,
+        retry_x_offset_mm: float = 0.0,
+        retry_move_speed: float = 120.0,
+        retry_move_acceleration: float = 80.0,
+        log_dir=None,
+        roll_deg=None,
+    ):
+        """
+        入庫用 -Z 挿入 + J1/J2電流監視
+
+        電流閾値超過時:
+          1. 挿入停止
+          2. position modeへ復帰
+          3. コンテナ撮影姿勢をベースにする
+          4. Xだけ認識後のリーチングXへ置換
+          5. その姿勢へMoveLで退避
+
+        retry target:
+            X     = retry_reaching_x_mm
+            Y     = capture_pose Y
+            Z     = capture_pose Z
+            Roll  = capture_pose Roll
+            Pitch = capture_pose Pitch
+            Yaw   = capture_pose Yaw
+        """
+
+        import math
+        import time
+
+        arm = self.arm
+        
+        current_log = []   # [(経過時間, J1電流(生値), J1電流(絶対値)), ...]
+
+        # ==================================================
+        # 電流ログ保存
+        # ==================================================
+        def save_current_log(result_reason):
+            if log_dir is None:
+                return None
+
+            import csv
+            from pathlib import Path as _Path
+            from datetime import datetime as _datetime
+
+            log_dir_path = _Path(log_dir)
+            log_dir_path.mkdir(parents=True, exist_ok=True)
+
+            ts = _datetime.now().strftime("%Y%m%d_%H%M%S")
+            csv_path = log_dir_path / f"j1_current_log_{ts}.csv"
+
+            with csv_path.open("w", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow(["roll_deg", "result", "max_j1_current_abs"])
+                writer.writerow([
+                    roll_deg,
+                    result_reason,
+                    max_j1_current_abs,
+                ])
+                writer.writerow([])
+                writer.writerow(["elapsed_sec", "j1_current_raw", "j1_current_abs"])
+                for row in current_log:
+                    writer.writerow(row)
+
+            print(f"[CURRENT LOG] saved: {csv_path}")
+            return csv_path
+
+        # ==================================================
+        # 入力確認
+        # ==================================================
+        if arm is None or not arm.connected:
+            raise RuntimeError(
+                "xArmに接続されていません"
+            )
+
+        if required_count < 1:
+            raise ValueError(
+                "required_countは1以上にしてください"
+            )
+
+        if retry_capture_pose is None:
+            raise ValueError(
+                "retry_capture_poseが設定されていません"
+            )
+
+        if len(retry_capture_pose) != 6:
+            raise ValueError(
+                "retry_capture_poseは"
+                "[x, y, z, roll, pitch, yaw]"
+                "の6要素にしてください"
+            )
+
+        capture_pose = [
+            float(v)
+            for v in retry_capture_pose
+        ]
+
+        if not all(
+            math.isfinite(v)
+            for v in capture_pose
+        ):
+            raise ValueError(
+                f"retry_capture_poseが不正です: "
+                f"{retry_capture_pose}"
+            )
+
+        retry_reaching_x_mm = float(
+            retry_reaching_x_mm
+        )
+
+        retry_x_offset_mm = float(
+            retry_x_offset_mm
+        )
+
+        if not math.isfinite(
+            retry_reaching_x_mm
+        ):
+            raise ValueError(
+                "retry_reaching_x_mmが不正です: "
+                f"{retry_reaching_x_mm}"
+            )
+
+        # ==================================================
+        # SDK戻り値確認
+        # ==================================================
+        def check_result(
+            label,
+            result,
+        ):
+            if result is None:
+                return
+
+            if isinstance(result, int):
+                code = result
+
+            elif isinstance(
+                result,
+                (tuple, list),
+            ):
+                if len(result) == 0:
+                    code = 0
+                else:
+                    code = int(
+                        result[0]
+                    )
+
+            else:
+                code = 0
+
+            if code != 0:
+                raise RuntimeError(
+                    f"{label}失敗: "
+                    f"code={code}, "
+                    f"result={result}"
+                )
+
+        # ==================================================
+        # J1電流
+        # ==================================================
+        def get_j1_j2_current():
+            currents = arm.currents
+
+            if (
+                currents is None
+                or len(currents) < 7
+            ):
+                raise RuntimeError(
+                    "関節電流を取得できません: "
+                    f"{currents}"
+                )
+
+            j1 = float(currents[0])
+            j2 = float(currents[1])
+
+            if not math.isfinite(j1):
+                raise RuntimeError(
+                    f"J1電流値が不正です: {j1}"
+                )
+
+            if not math.isfinite(j2):
+                raise RuntimeError(
+                    f"J2電流値が不正です: {j2}"
+                )
+
+            return j1, j2
+
+        # ==================================================
+        # 停止
+        # ==================================================
+        def stop_motion():
+            result = arm.set_state(4)
+
+            check_result(
+                "入庫挿入停止",
+                result,
+            )
+
+            time.sleep(0.2)
+
+        # ==================================================
+        # STOP解除
+        # ==================================================
+        def restart_position_control():
+            check_result(
+                "motion_enable",
+                arm.motion_enable(
+                    enable=True
+                ),
+            )
+
+            check_result(
+                "set_mode",
+                arm.set_mode(0),
+            )
+
+            check_result(
+                "set_state",
+                arm.set_state(0),
+            )
+
+            time.sleep(0.2)
+
+            if arm.error_code != 0:
+                raise RuntimeError(
+                    "停止後にxArmエラー: "
+                    f"error_code={arm.error_code}"
+                )
+
+        # ==================================================
+        # 入庫retry姿勢
+        # ==================================================
+        def move_to_retry_recognition_pose():
+
+            restart_position_control()
+
+            current_pose = [
+                float(v)
+                for v in self.get_tcp_pose(
+                    is_radian=True
+                )
+            ]
+
+            # ★ コンテナ撮影姿勢をベース
+            retry_target_pose = list(
+                capture_pose
+            )
+
+            # ★ Xだけリーチング時の値に置換
+            retry_target_pose[0] = (
+                retry_reaching_x_mm
+                + retry_x_offset_mm
+            )
+
+            print("")
+            print(
+                "========== STORAGE RETRY =========="
+            )
+
+            print(
+                "[CURRENT] "
+                f"X={current_pose[0]:.2f}, "
+                f"Y={current_pose[1]:.2f}, "
+                f"Z={current_pose[2]:.2f}"
+            )
+
+            print(
+                "[CAPTURE BASE] "
+                f"X={capture_pose[0]:.2f}, "
+                f"Y={capture_pose[1]:.2f}, "
+                f"Z={capture_pose[2]:.2f}"
+            )
+
+            print(
+                "[REACHING X] "
+                f"{retry_reaching_x_mm:.2f} mm"
+            )
+
+            print(
+                "[RETRY TARGET] "
+                f"X={retry_target_pose[0]:.2f}, "
+                f"Y={retry_target_pose[1]:.2f}, "
+                f"Z={retry_target_pose[2]:.2f}"
+            )
+
+            result = self._moveL(
+                retry_target_pose,
+                velocity=retry_move_speed,
+                acceleration=retry_move_acceleration,
+                asynchronous=False,
+            )
+
+            check_result(
+                "入庫retry姿勢移動",
+                result,
+            )
+
+            time.sleep(0.2)
+
+            return retry_target_pose
+
+        # ==================================================
+        # 電流レポート
+        # ==================================================
+        check_result(
+            "電流レポート設定",
+            arm.set_report_tau_or_i(1),
+        )
+
+        time.sleep(0.2)
+
+        # ==================================================
+        # -Z挿入開始
+        # ==================================================
+        result = (
+            self.moveL_to_storage_insert_z(
+                velocity=velocity,
+                acceleration=acceleration,
+                asynchronous=True,
+            )
+        )
+
+        check_result(
+            "入庫Z挿入",
+            result,
+        )
+
+        start_time = time.monotonic()
+
+        j1_trigger_count = 0
+        j2_trigger_count = 0
+        moving_detected = False
+
+        max_j1_current_abs = 0.0
+        max_j2_current_abs = 0.0
+
+        # ==================================================
+        # 電流監視
+        # ==================================================
+        while True:
+
+            elapsed = (
+                time.monotonic()
+                - start_time
+            )
+
+            if not arm.connected:
+                raise RuntimeError(
+                    "xArmとの接続が切断されました"
+                )
+
+            if arm.error_code != 0:
+                stop_motion()
+
+                raise RuntimeError(
+                    "入庫挿入中にxArmエラー: "
+                    f"error_code={arm.error_code}"
+                )
+
+            j1_current, j2_current = (
+                get_j1_j2_current()
+            )
+
+            j1_current_abs = abs(j1_current)
+            j2_current_abs = abs(j2_current)
+
+            max_j1_current_abs = max(
+                max_j1_current_abs,
+                j1_current_abs,
+            )
+
+            max_j2_current_abs = max(
+                max_j2_current_abs,
+                j2_current_abs,
+            )
+
+
+            # J1
+            if j1_current_abs > j1_threshold:
+                j1_trigger_count += 1
+            else:
+                j1_trigger_count = 0
+
+
+            # J2
+            if j2_current_abs > j2_threshold:
+                j2_trigger_count += 1
+            else:
+                j2_trigger_count = 0
+
+
+            j1_triggered = (
+                j1_trigger_count
+                >= required_count
+            )
+
+            j2_triggered = (
+                j2_trigger_count
+                >= required_count
+            )
+
+            # ==================================================
+            # 電流超過
+            # ==================================================
+            if j1_triggered or j2_triggered:
+                if j1_triggered and j2_triggered:
+                    trigger_joint = "J1+J2"
+                elif j1_triggered:
+                    trigger_joint = "J1"
+                else:
+                    trigger_joint = "J2"
+
+                print(
+                    "[STORAGE INSERT] "
+                    f"{trigger_joint} 電流閾値超過"
+                )
+
+                print(
+                    f"J1 raw={j1_current:+.3f}, "
+                    f"abs={j1_current_abs:.3f}, "
+                    f"threshold={j1_threshold:.3f}"
+                )
+
+                print(
+                    f"J2 raw={j2_current:+.3f}, "
+                    f"abs={j2_current_abs:.3f}, "
+                    f"threshold={j2_threshold:.3f}"
+                )
+
+                stop_motion()
+
+                retry_target_pose = (
+                    move_to_retry_recognition_pose()
+                )
+
+                return {
+                    "ok": False,
+                    "reason": "current_threshold",
+
+                    # どの関節で止まったか
+                    "trigger_joint": trigger_joint,
+
+                    # J1
+                    "j1_current": float(
+                        j1_current
+                    ),
+                    "j1_current_abs": float(
+                        j1_current_abs
+                    ),
+                    "max_j1_current_abs": float(
+                        max_j1_current_abs
+                    ),
+
+                    # J2
+                    "j2_current": float(
+                        j2_current
+                    ),
+                    "j2_current_abs": float(
+                        j2_current_abs
+                    ),
+                    "max_j2_current_abs": float(
+                        max_j2_current_abs
+                    ),
+
+                    "retry_target_pose": (
+                        retry_target_pose
+                    ),
+                    "retry_target_x_mm": float(
+                        retry_target_pose[0]
+                    ),
+                }
+
+            # ==================================================
+            # 動作完了確認
+            # ==================================================
+            moving_result = (
+                arm.get_is_moving()
+            )
+
+            if isinstance(
+                moving_result,
+                bool,
+            ):
+                moving = (
+                    moving_result
+                )
+
+            elif (
+                isinstance(
+                    moving_result,
+                    (tuple, list),
+                )
+                and len(
+                    moving_result
+                ) >= 2
+            ):
+                check_result(
+                    "get_is_moving",
+                    moving_result,
+                )
+
+                moving = bool(
+                    moving_result[1]
+                )
+
+            else:
+                moving = None
+
+            if moving is True:
+                moving_detected = True
+
+            if (
+                moving_detected
+                and moving is False
+            ):
+                return {
+                    "ok": True,
+                    "reason": "completed",
+                    "max_j1_current_abs": float(
+                        max_j1_current_abs
+                    ),
+                    "max_j2_current_abs": float(
+                        max_j2_current_abs
+                    ),
+                }
+
+            # 短い移動でmoving=Trueを
+            # 取り逃した場合
+            if (
+                elapsed >= 1.0
+                and not moving_detected
+                and moving is False
+            ):
+                return {
+                    "ok": True,
+                    "reason": "completed",
+                    "max_j1_current_abs": float(
+                        max_j1_current_abs
+                    ),
+                    "max_j2_current_abs": float(
+                        max_j2_current_abs
+                    ),
+                }
+
+            if elapsed >= timeout:
+
+                stop_motion()
+
+                return {
+                    "ok": False,
+                    "reason": "timeout",
+                    "max_j1_current_abs": float(
+                        max_j1_current_abs
+                    ),
+                    "max_j2_current_abs": float(
+                        max_j2_current_abs
+                    ),
+                }
+
+            time.sleep(
+                sample_interval
+            )
 
     def moveL_to_storage_pose(self,
                                 dy: float,
@@ -1499,20 +2309,9 @@ class XArm7:
 
         return self._moveL(next_pose, velocity, acceleration, asynchronous)
 
-
-    def moveL_to_post_storage(self,
-                        velocity: float = TCP_VEL_1,
-                        acceleration: float = TCP_ACC_1,
-                        asynchronous: bool = False):
-        curr_pose = self._get_tcp_pose(is_radian=True)
-        pos_relative = [-STORAGE_INSERT, 0.0, -PLACE_BOOK_DZ, 0.0, 0.0, 0.0]
-        next_pose = [a + b for a, b in zip(curr_pose, pos_relative)]
-
-        return self._moveL(next_pose, velocity, acceleration, asynchronous)
-    
     
     def move_to_target_rpy_only(
-        arm: "XArm7",
+        self,
         *,
         target_pose_mm_rad: np.ndarray | list,  # [x,y,z,roll,pitch,yaw] xyz[mm], rpy[rad]
         sleep_s: float = 0.02,
@@ -1521,6 +2320,7 @@ class XArm7:
         """
         現在の xyz は維持したまま、roll/pitch/yaw だけ target に合わせる
         """
+        arm = self
         target = np.asarray(target_pose_mm_rad, dtype=np.float64).reshape(6)
 
         curr = arm.get_tcp_pose(is_radian=True)  # [mm,mm,mm, roll,pitch,yaw] (想定)
@@ -1543,7 +2343,7 @@ class XArm7:
 
 
     def move_to_target_xyz_only(
-        arm: "XArm7",
+        self,
         *,
         target_pose_mm_rad: np.ndarray | list,  # [x,y,z,roll,pitch,yaw] xyz[mm], rpy[rad]
         sleep_s: float = 0.02,
@@ -1551,6 +2351,7 @@ class XArm7:
         """
         現在の roll/pitch/yaw は維持したまま、xyz だけ target に合わせる
         """
+        arm = self
         target = np.asarray(target_pose_mm_rad, dtype=np.float64).reshape(6)
 
         curr = arm.get_tcp_pose(is_radian=True)  # [mm,mm,mm, roll,pitch,yaw] (想定)
@@ -1639,9 +2440,26 @@ class XArm7:
 
     def get_err_warn(self) -> tuple[int, int]:
         """(error_code, warn_code)"""
-        return self.arm.get_err_warn_code()
 
-    def ensure_xarm_ok(arm, where=""):
+        code, err_warn = self.arm.get_err_warn_code()
+
+        if code != 0:
+            raise RuntimeError(
+                f"get_err_warn_code failed code={code}"
+            )
+
+        if (
+            not isinstance(err_warn, (list, tuple))
+            or len(err_warn) < 2
+        ):
+            raise RuntimeError(
+                f"invalid get_err_warn_code response: {err_warn!r}"
+            )
+
+        return int(err_warn[0]), int(err_warn[1])
+
+    def ensure_xarm_ok(self, where=""):
+        arm = self
         state = arm.get_state()
         err, warn = arm.get_err_warn()
 
@@ -1693,6 +2511,11 @@ class XArm7:
 
         goal_handle = future.result()
 
+        if goal_handle is None:
+            raise RuntimeError(
+                "MoveTCP goal handle is None"
+            )
+
         if not goal_handle.accepted:
             raise RuntimeError("MoveTCP rejected")
 
@@ -1725,7 +2548,7 @@ class XArm7:
         return True
 
     def moveJ_to_return_pose_direct(
-        arm,
+        self,
         joint_deg=None,
         speed=20,
         mvacc=200,
@@ -1736,6 +2559,406 @@ class XArm7:
         xarm7.py は変更しない。
         joint_deg 単位: deg
         """
+
+        if joint_deg is None:
+            joint_deg = INIT_Q_DEG
+
+        print("\n========== RETURN JOINT MOVE ==========")
+        print("target joint deg =", joint_deg)
+        print("speed =", speed)
+        print("mvacc =", mvacc)
+        print("=======================================\n")
+
+        # XArm7 が保持している xArm SDK 本体を使用
+        sdk_arm = self.arm
+
+        ret = sdk_arm.set_servo_angle(
+            angle=joint_deg,
+            speed=speed,
+            mvacc=mvacc,
+            is_radian=False,
+            wait=wait,
+        )
+
+        print("[return pose ret] =", ret)
+        return ret
+
+
+#コンテナから取り出す場合の挿入
+    def move_to_storage_target_xyz_and_roll_container(
+        self,
+        p_robot_mm: np.ndarray,
+        d_roll_rad: float,
+        side: str,
+        sleep_s: float = 0.02,
+        velocity: float = TCP_VEL_1,
+        acceleration: float = TCP_ACC_1,
+        pos_tol_mm: float = 1.0,
+    ):
+        """
+        入庫専用リーチング。
+
+        出庫用 move_to_target_xyz_and_roll() と同じ構造で、
+        入庫用キャリブレーションだけ独立して持つ。
+
+        p_robot_mm:
+            認識結果をロボット座標系へ変換した [x, y, z] [mm]
+
+        d_roll_rad:
+            認識した傾き [rad]
+
+        side:
+            "right" / "left"
+        """
+
+        p_robot_mm = np.asarray(
+            p_robot_mm,
+            dtype=np.float64,
+        ).reshape(3)
+
+        # ==================================================
+        # 入庫専用キャリブレーション
+        # 最初は全部0で実機実験
+        # ==================================================
+        x_offset_mm = -1.0
+        y_offset_mm = 0.0
+        z_offset_mm = 8.0
+        calib_rad = 0.0
+
+        # ==================================================
+        # 現在TCP姿勢
+        # ==================================================
+        curr = self.get_tcp_pose(
+            is_radian=True
+        )
+
+
+        # ==================================================
+        # 入庫リーチング目標姿勢
+        # ==================================================
+        target_pose = [
+            float(
+                p_robot_mm[0]
+                + x_offset_mm
+            ),
+            float(
+                p_robot_mm[1]
+                + y_offset_mm
+            ),
+            float(
+                p_robot_mm[2]
+                + z_offset_mm
+            ),
+            float(curr[3]),
+            float(curr[4]),
+            float(curr[5]+ d_roll_rad +calib_rad),
+        ]
+
+
+        print(
+            "\n========== STORAGE ABS TARGET MOVE =========="
+        )
+
+        print(
+            "[recognition position] "
+            f"X={p_robot_mm[0]:.2f} mm, "
+            f"Y={p_robot_mm[1]:.2f} mm, "
+            f"Z={p_robot_mm[2]:.2f} mm"
+        )
+
+        print(
+            "[storage calibration] "
+            f"dX={x_offset_mm:+.2f} mm, "
+            f"dY={y_offset_mm:+.2f} mm, "
+            f"dZ={z_offset_mm:+.2f} mm, "
+            f"dRoll={np.degrees(calib_rad):+.2f} deg"
+        )
+
+        print(
+            "[target pose] "
+            f"X={target_pose[0]:.2f} mm, "
+            f"Y={target_pose[1]:.2f} mm, "
+            f"Z={target_pose[2]:.2f} mm, "
+            f"roll={target_pose[3]:.4f}, "
+            f"pitch={target_pose[4]:.4f}, "
+            f"yaw={target_pose[5]:.4f}"
+        )
+
+
+        # ==================================================
+        # 絶対座標MoveL
+        # 出庫 move_to_target_xyz_and_roll() と同じ方式
+        # ==================================================
+        ret = self._moveL(
+            target_pose,
+            velocity=velocity,
+            acceleration=acceleration,
+            asynchronous=False,
+        )
+
+        time.sleep(
+            sleep_s
+        )
+
+
+        # ==================================================
+        # 到達位置確認
+        # ==================================================
+        after = self.get_tcp_pose(
+            is_radian=True
+        )
+
+        after_xyz = np.array(
+            after[:3],
+            dtype=np.float64,
+        )
+
+        target_xyz = np.array(
+            target_pose[:3],
+            dtype=np.float64,
+        )
+
+        err_xyz = (
+            target_xyz
+            - after_xyz
+        )
+
+        err_norm = float(
+            np.linalg.norm(
+                err_xyz
+            )
+        )
+
+
+        print(
+            "[after pose] "
+            f"X={after[0]:.2f} mm, "
+            f"Y={after[1]:.2f} mm, "
+            f"Z={after[2]:.2f} mm, "
+            f"roll={after[3]:.4f}, "
+            f"pitch={after[4]:.4f}, "
+            f"yaw={after[5]:.4f}"
+        )
+
+
+        print(
+            "[position error] "
+            f"dX={err_xyz[0]:.2f} mm, "
+            f"dY={err_xyz[1]:.2f} mm, "
+            f"dZ={err_xyz[2]:.2f} mm, "
+            f"|e|={err_norm:.2f} mm"
+        )
+
+
+        if err_norm <= pos_tol_mm:
+
+            print(
+                f"[OK] reached target within "
+                f"{pos_tol_mm:.2f} mm"
+            )
+
+        else:
+
+            print(
+                "[WARN] target error is larger "
+                f"than tolerance: "
+                f"{err_norm:.2f} mm"
+            )
+
+
+        print(
+            "=============================================\n"
+        )
+
+        return ret
+
+
+    def move_to_storage_target_xyz_and_roll(
+        self,
+        p_robot_mm: np.ndarray,
+        d_roll_rad: float,
+        side: str,
+        sleep_s: float = 0.02,
+        velocity: float = TCP_VEL_1,
+        acceleration: float = TCP_ACC_1,
+        pos_tol_mm: float = 1.0,
+    ):
+        """
+        入庫専用リーチング。
+
+        出庫用 move_to_target_xyz_and_roll() と同じ構造で、
+        入庫用キャリブレーションだけ独立して持つ。
+
+        p_robot_mm:
+            認識結果をロボット座標系へ変換した [x, y, z] [mm]
+
+        d_roll_rad:
+            認識した傾き [rad]
+
+        side:
+            "right" / "left"
+        """
+
+        p_robot_mm = np.asarray(
+            p_robot_mm,
+            dtype=np.float64,
+        ).reshape(3)
+
+        # ==================================================
+        # 入庫専用キャリブレーション
+        # 最初は全部0で実機実験
+        # ==================================================
+        x_offset_mm = -120.0
+        y_offset_mm = 0.0
+        z_offset_mm = 0.0
+        calib_rad = 0.0
+
+        # ==================================================
+        # 現在TCP姿勢
+        # ==================================================
+        curr = self.get_tcp_pose(
+            is_radian=True
+        )
+
+
+        # ==================================================
+        # 入庫リーチング目標姿勢
+        # ==================================================
+        target_pose = [
+            float(
+                p_robot_mm[0]
+                + x_offset_mm
+            ),
+            float(
+                p_robot_mm[1]
+                + y_offset_mm
+            ),
+            float(
+                p_robot_mm[2]
+                + z_offset_mm
+            ),
+            float(curr[3]+ d_roll_rad +calib_rad),
+            float(curr[4]),
+            float(curr[5]),
+        ]
+
+
+        print(
+            "\n========== STORAGE ABS TARGET MOVE =========="
+        )
+
+        print(
+            "[recognition position] "
+            f"X={p_robot_mm[0]:.2f} mm, "
+            f"Y={p_robot_mm[1]:.2f} mm, "
+            f"Z={p_robot_mm[2]:.2f} mm"
+        )
+
+        print(
+            "[storage calibration] "
+            f"dX={x_offset_mm:+.2f} mm, "
+            f"dY={y_offset_mm:+.2f} mm, "
+            f"dZ={z_offset_mm:+.2f} mm, "
+            f"dRoll={np.degrees(calib_rad):+.2f} deg"
+        )
+
+        print(
+            "[target pose] "
+            f"X={target_pose[0]:.2f} mm, "
+            f"Y={target_pose[1]:.2f} mm, "
+            f"Z={target_pose[2]:.2f} mm, "
+            f"roll={target_pose[3]:.4f}, "
+            f"pitch={target_pose[4]:.4f}, "
+            f"yaw={target_pose[5]:.4f}"
+        )
+
+
+        # ==================================================
+        # 絶対座標MoveL
+        # 出庫 move_to_target_xyz_and_roll() と同じ方式
+        # ==================================================
+        ret = self._moveL(
+            target_pose,
+            velocity=velocity,
+            acceleration=acceleration,
+            asynchronous=False,
+        )
+
+        time.sleep(
+            sleep_s
+        )
+
+
+        # ==================================================
+        # 到達位置確認
+        # ==================================================
+        after = self.get_tcp_pose(
+            is_radian=True
+        )
+
+        after_xyz = np.array(
+            after[:3],
+            dtype=np.float64,
+        )
+
+        target_xyz = np.array(
+            target_pose[:3],
+            dtype=np.float64,
+        )
+
+        err_xyz = (
+            target_xyz
+            - after_xyz
+        )
+
+        err_norm = float(
+            np.linalg.norm(
+                err_xyz
+            )
+        )
+
+
+        print(
+            "[after pose] "
+            f"X={after[0]:.2f} mm, "
+            f"Y={after[1]:.2f} mm, "
+            f"Z={after[2]:.2f} mm, "
+            f"roll={after[3]:.4f}, "
+            f"pitch={after[4]:.4f}, "
+            f"yaw={after[5]:.4f}"
+        )
+
+
+        print(
+            "[position error] "
+            f"dX={err_xyz[0]:.2f} mm, "
+            f"dY={err_xyz[1]:.2f} mm, "
+            f"dZ={err_xyz[2]:.2f} mm, "
+            f"|e|={err_norm:.2f} mm"
+        )
+
+
+        if err_norm <= pos_tol_mm:
+
+            print(
+                f"[OK] reached target within "
+                f"{pos_tol_mm:.2f} mm"
+            )
+
+        else:
+
+            print(
+                "[WARN] target error is larger "
+                f"than tolerance: "
+                f"{err_norm:.2f} mm"
+            )
+
+
+        print(
+            "=============================================\n"
+        )
+
+        return ret
 
         if joint_deg is None:
             joint_deg = RETURN_JOINT_DEG
@@ -1777,14 +3000,14 @@ def main():
     rclpy.init()
 
     node = rclpy.create_node("main_node")
-    executor = rclpy.executors.SingleThreadedExecutor()
+    executor = SingleThreadedExecutor()
     executor.add_node(node)
 
     arm = XArm7(node)
     while not arm.move_tcp._client.wait_for_server(timeout_sec=0.1):
         executor.spin_once(timeout_sec=0.1)
 
-    arm.moveJ_to_init_Q(asynchronous=False)
+    arm.moveJ_to_init_Q_DEG(asynchronous=False)
 
     future = arm.move_tcp.move_tcp(dx=-0.05)
 
@@ -1792,6 +3015,12 @@ def main():
         executor.spin_once(timeout_sec=0.1)
 
     goal_handle = future.result()
+
+    if goal_handle is None:
+        raise RuntimeError(
+            "MoveTCP goal handle is None"
+        )
+
     if not goal_handle.accepted:
         raise RuntimeError("MoveTCP rejected")
 

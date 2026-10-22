@@ -46,6 +46,10 @@ from modules.pca_vector import pca_axes_fix_dir
 from modules.book_width import estimate_book_width
 from modules.grip_point import find_target_point
 from modules.open3d_view import visualize_points_and_target_open3d
+from detection.pro_handbook.sam_py_demo.ocr_worker_client import (
+    start_book_ocr,
+    wait_book_ocr,
+)
 
 # 部分一致で満点(1.0)を与えるのに必要な最小文字数．
 # 下限が無いと，型番 ESC0407 に対して箱に印字された '4' の1文字が
@@ -76,6 +80,17 @@ def _text_similarity(a: str, b: str) -> float:
     if (a in b or b in a) and min(len(a), len(b)) >= MIN_SUBSTRING_MATCH_LEN:
         return 1.0
     return float(SequenceMatcher(None, a, b).ratio())
+
+
+# ===== Safe comparison switches =====
+# 失敗ケース診断を反映した比較用スイッチ。
+# RANSACあり安全版では True / True、RANSACなし版では False / False にする。
+ENABLE_RANSAC_SPINE_PLANE = True
+ENABLE_POST_RANSAC_PLANE_A95 = True
+
+# clean rectangle判定でも列長フィルタを試す実験用。
+# 成功ケースを崩さないため、今回の配布版ではFalseのままにする。
+SAFE_TRY_COLUMN_REFINE_ON_CLEAN_RECTANGLE = False
 
 
 # ===== Safe comparison switches =====
@@ -184,22 +199,387 @@ def _iter_ocr_items(obj):
             yield from _iter_ocr_items(v)
 
 
-def _polygon_overlap_ratio_with_mask(poly: np.ndarray, mask01: np.ndarray) -> float:
+# def save_masked_and_cropped(
+#     rgb_bgr: np.ndarray,
+#     depth_u16: np.ndarray,
+#     mask01: np.ndarray,
+#     outdir: Path,
+#     stem: str,
+# ):
+#     """
+#     対象書籍のみの RGB/Depth を保存（背景0マスク）
+#     """
+#     outdir.mkdir(parents=True, exist_ok=True)
+
+#     # --- マスク適用（背景=0） ---
+#     rgb_masked = rgb_bgr.copy()
+#     rgb_masked[mask01 == 0] = 0
+#     depth_masked = depth_u16.copy()
+#     depth_masked[mask01 == 0] = 0
+
+#     cv2.imwrite(str(outdir / f"{stem}_rgb_masked.png"), rgb_masked)
+#     np.save(outdir / f"{stem}_depth_masked.npy", depth_masked)
+
+#     # 深度可視化（0 以外の範囲を 0–255 に正規化）
+#     nonzero = depth_masked[depth_masked > 0]
+#     if nonzero.size > 0:
+#         zmin, zmax = int(nonzero.min()), int(nonzero.max())
+#         zrange = max(1, zmax - zmin)
+#         depth_vis = np.zeros_like(depth_masked, dtype=np.uint8)
+#         depth_vis[depth_masked > 0] = (
+#             (depth_masked[depth_masked > 0] - zmin) * 255 // zrange
+#         ).astype(np.uint8)
+#         cv2.imwrite(str(outdir / f"{stem}_depth_masked_vis.png"), depth_vis)
+
+#     return depth_masked # 変更（追加）
+
+def _make_depth_reference_mask_from_ocr_info(
+    refine_info: dict | None,
+    image_shape: tuple[int, int],
+    selected_mask01: np.ndarray | None = None,
+    *,
+    min_intersection_px: int = 30,
+):
     """
-    OCR polygon が選択SAMマスクとどの程度重なっているかを返す．
+    Depth中央値を求めるための参照領域を作る．
+
+    基本方針:
+      - OCRで選択された文字領域 polygon を使う．
+      - ただし，対象SAMマスクとほとんど重ならない場合は使わない．
+      - 参照領域は「OCR polygon ∩ selected mask」を優先する．
+
+    戻り値:
+      reference_mask01, info
     """
+    H, W = int(image_shape[0]), int(image_shape[1])
+    info = {
+        "used": False,
+        "reason": "not initialized",
+        "source": "none",
+        "min_intersection_px": int(min_intersection_px),
+    }
+
+    if not isinstance(refine_info, dict):
+        info["reason"] = "refine_info is not dict"
+        return None, info
+
+    selected_ocr = refine_info.get("selected_ocr_polygon")
+    if not isinstance(selected_ocr, dict):
+        info["reason"] = "selected_ocr_polygon not found"
+        return None, info
+
+    poly = selected_ocr.get("poly")
     poly = _poly_from_any(poly)
     if poly is None:
-        return 0.0
-    h, w = mask01.shape[:2]
-    canvas = np.zeros((h, w), dtype=np.uint8)
-    pts = np.round(poly).astype(np.int32).reshape(-1, 1, 2)
-    cv2.fillPoly(canvas, [pts], 1)
-    area = int(canvas.sum())
-    if area <= 0:
-        return 0.0
-    overlap = int(((canvas > 0) & (mask01 > 0)).sum())
-    return float(overlap / area)
+        info["reason"] = "ocr polygon not found or invalid"
+        return None, info
+
+    poly_mask = np.zeros((H, W), dtype=np.uint8)
+    pts = np.asarray(poly, dtype=np.float32).reshape(-1, 2)
+    pts[:, 0] = np.clip(pts[:, 0], 0, W - 1)
+    pts[:, 1] = np.clip(pts[:, 1], 0, H - 1)
+    cv2.fillConvexPoly(poly_mask, pts.astype(np.int32), 1)
+
+    poly_area = int(poly_mask.sum())
+    if poly_area <= 0:
+        info["reason"] = "empty ocr polygon mask"
+        return None, info
+
+    if selected_mask01 is not None:
+        selected_mask01 = (np.asarray(selected_mask01) > 0).astype(np.uint8)
+        inter_mask = ((poly_mask > 0) & (selected_mask01 > 0)).astype(np.uint8)
+        inter_area = int(inter_mask.sum())
+    else:
+        inter_mask = poly_mask
+        inter_area = poly_area
+
+    info.update({
+        "ocr_text": selected_ocr.get("text"),
+        "ocr_transform_mode": selected_ocr.get("transform_mode"),
+        "ocr_polygon_area_px": int(poly_area),
+        "ocr_polygon_intersection_with_selected_mask_px": int(inter_area),
+        "ocr_polygon": pts.astype(float).tolist(),
+    })
+
+    if inter_area >= int(min_intersection_px):
+        info.update({
+            "used": True,
+            "reason": "ok",
+            "source": "selected_ocr_polygon_intersection_selected_mask",
+            "reference_area_px": int(inter_area),
+        })
+        return inter_mask.astype(np.uint8), info
+
+    # selected maskとの交差が少なすぎる場合は，OCR polygon単体も危険なので使わない．
+    info.update({
+        "used": False,
+        "reason": f"ocr polygon intersection too small: {inter_area}px",
+        "source": "none",
+        "reference_area_px": int(inter_area),
+    })
+    return None, info
+
+
+def save_masked_and_cropped(
+    rgb_bgr: np.ndarray,
+    depth_u16: np.ndarray,
+    mask01: np.ndarray,
+    outdir: Path,
+    stem: str,
+    z_tolerance_raw: int = 30,  # Z16値での許容幅（RealSense scale=0.001なら約±30mm）
+    depth_reference_mask01: np.ndarray | None = None,
+    depth_reference_name: str = "selected_mask",
+    return_info: bool = False,
+):
+    """
+    対象書籍のみの RGB/Depth を保存（背景0マスク ＋ 深度外れ値除去）．
+
+    Depth外れ値除去の基準値 z_med は，通常は選択マスク全体ではなく，
+    depth_reference_mask01 が与えられた場合はその領域内のDepth中央値から求める．
+    今回の用途では，OCR文字領域内のDepth中央値を渡す想定．
+    """
+    outdir.mkdir(parents=True, exist_ok=True)
+
+    mask01 = (np.asarray(mask01) > 0).astype(np.uint8)
+
+    # --- マスク適用（背景=0） ---
+    rgb_masked = rgb_bgr.copy()
+    rgb_masked[mask01 == 0] = 0
+
+    depth_masked = depth_u16.copy()
+    depth_masked[mask01 == 0] = 0  # まずマスク外を 0 にする
+
+    info = {
+        "used": False,
+        "reason": "not initialized",
+        "z_tolerance_raw": int(z_tolerance_raw),
+        "depth_reference_name_requested": str(depth_reference_name),
+        "depth_reference_source_used": None,
+        "reference_valid_depth_count": 0,
+        "selected_mask_valid_depth_count": int(np.count_nonzero(depth_masked > 0)),
+        "z_median_raw": None,
+        "z_min_keep_raw": None,
+        "z_max_keep_raw": None,
+        "removed_pixel_count": 0,
+        "remaining_pixel_count": int(np.count_nonzero(depth_masked > 0)),
+    }
+
+    selected_nonzero = depth_masked[depth_masked > 0]
+
+    # --- Depth中央値を求める参照領域を決める ---
+    ref_values = np.asarray([], dtype=depth_u16.dtype)
+    if depth_reference_mask01 is not None:
+        ref_mask = (np.asarray(depth_reference_mask01) > 0)
+        # OCR領域がマスク外まで広がる場合を避けるため，選択マスク内に制限する．
+        ref_valid = ref_mask & (mask01 > 0) & (depth_u16 > 0)
+        ref_values = depth_u16[ref_valid]
+        info["reference_valid_depth_count"] = int(ref_values.size)
+        info["depth_reference_source_used"] = str(depth_reference_name)
+
+    # OCR領域にDepthが十分なければ，従来どおり選択マスク全体へフォールバックする．
+    if ref_values.size < 10:
+        ref_values = selected_nonzero
+        info["depth_reference_source_used"] = "selected_mask_fallback"
+        info["reference_valid_depth_count"] = int(ref_values.size)
+        info["reference_fallback_reason"] = "reference mask has too few valid depth pixels"
+
+    if ref_values.size > 0:
+        z_med = int(np.median(ref_values))
+        z_min_keep = int(z_med - int(z_tolerance_raw))
+        z_max_keep = int(z_med + int(z_tolerance_raw))
+
+        before_count = int(np.count_nonzero(depth_masked > 0))
+
+        # 残したい領域（Trueが残す）
+        keep = (depth_masked >= z_min_keep) & (depth_masked <= z_max_keep)
+
+        # keep==False のところを 0 にする
+        depth_masked[~keep] = 0
+
+        after_count = int(np.count_nonzero(depth_masked > 0))
+        info.update({
+            "used": True,
+            "reason": "ok",
+            "z_median_raw": int(z_med),
+            "z_min_keep_raw": int(z_min_keep),
+            "z_max_keep_raw": int(z_max_keep),
+            "removed_pixel_count": int(before_count - after_count),
+            "remaining_pixel_count": int(after_count),
+            "remaining_ratio": float(after_count / max(before_count, 1)),
+        })
+
+        try:
+            info["reference_depth_raw_min"] = float(np.min(ref_values))
+            info["reference_depth_raw_p05"] = float(np.percentile(ref_values, 5))
+            info["reference_depth_raw_median"] = float(np.median(ref_values))
+            info["reference_depth_raw_p95"] = float(np.percentile(ref_values, 95))
+            info["reference_depth_raw_max"] = float(np.max(ref_values))
+        except Exception:
+            pass
+    else:
+        info["used"] = False
+        info["reason"] = "no valid depth in selected mask"
+
+    # --- ファイル保存 ---
+    cv2.imwrite(str(outdir / f"{stem}_rgb_masked.png"), rgb_masked)
+    np.save(outdir / f"{stem}_depth_masked.npy", depth_masked)
+
+    # 深度可視化（0 以外の範囲を 0–255 に正規化） ※外れ値除去後の結果を可視化
+    nonzero = depth_masked[depth_masked > 0]
+    if nonzero.size > 0:
+        zmin, zmax = int(nonzero.min()), int(nonzero.max())
+        zrange = max(1, zmax - zmin)
+        depth_vis = np.zeros_like(depth_masked, dtype=np.uint8)
+        depth_vis[depth_masked > 0] = (
+            (depth_masked[depth_masked > 0] - zmin) * 255 // zrange
+        ).astype(np.uint8)
+        cv2.imwrite(str(outdir / f"{stem}_depth_masked_vis.png"), depth_vis)
+
+    if return_info:
+        return depth_masked, info
+    return depth_masked  # ここで外れ値除去済みの depth を返す
+
+def capture_one_shot(pipe, cfg, align, shot_dir, *, stem: str, color_only: bool = False):
+    profile = pipe.start(cfg)
+
+    for _ in range(10):
+        pipe.wait_for_frames()
+
+    frames = pipe.wait_for_frames()
+
+    if color_only:
+        color_frame = frames.get_color_frame()
+        color_np = np.asanyarray(color_frame.get_data())
+
+        # 左右反転しないで保存
+        cv2.imwrite(str(shot_dir / f"{stem}_rgb.png"), color_np)
+
+        pipe.stop()
+        return color_np, None, None, None
+
+    # depthも使う場合（2回目）
+    align_frames = align.process(frames)
+    depth_frame = depth_filter_like_viewer(align_frames.get_depth_frame())
+    color_frame = align_frames.get_color_frame()
+
+    color_np = np.asanyarray(color_frame.get_data())
+    depth_np_u16 = np.asanyarray(depth_frame.get_data())
+
+    # 左右反転しないで保存
+    cv2.imwrite(str(shot_dir / f"{stem}_rgb.png"), color_np)
+    np.save(shot_dir / f"{stem}_depth.npy", depth_np_u16)
+
+    dprof = rs.video_stream_profile(depth_frame.get_profile())
+    intr = dprof.get_intrinsics()
+    depth_scale = float(profile.get_device().first_depth_sensor().get_depth_scale())
+
+    pipe.stop()
+    return color_np, depth_np_u16, intr, depth_scale #後で調べる
+def _resolve_ocr_subprocess_paths():
+    ocr_dir = Path(__file__).resolve().parent / "OCR"
+    ocr_py = ocr_dir / ".paadle_ocr" / "bin" / "python"
+    #ocr_script = ocr_dir / "paddle_ocr_test.py"
+    ocr_script = ocr_dir / "paddle_ocr_dual_angle.py"
+    if not ocr_py.exists():
+        ocr_py = Path(sys.executable)
+    else:
+        try:
+            probe = subprocess.run(
+                [str(ocr_py), "-c", "import cv2"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5.0,
+                check=False,
+            )
+            if probe.returncode != 0:
+                ocr_py = Path(sys.executable)
+        except Exception:
+            ocr_py = Path(sys.executable)
+    return str(ocr_py), str(ocr_script)
+
+
+def _build_offline_ocr_env():
+    """OCR subprocessだけにPaddleX 3.3.12の確認済みoffline設定を適用する．"""
+    env = os.environ.copy()
+    # PaddleOCR側が親プロセスのCUDA/cuBLASを拾って不安定になるのを避ける．
+    env.pop("LD_LIBRARY_PATH", None)
+    env["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
+    env["PADDLE_PDX_LOCAL_FONT_FILE_PATH"] = "/home/book/.paddlex/fonts/simfang.ttf"
+    env["CUDA_VISIBLE_DEVICES"] = "0"
+    return env
+
+
+def run_ocr_subprocess(shot_dir: Path):
+    OCR_PY, OCR_SCRIPT = _resolve_ocr_subprocess_paths()
+    env = _build_offline_ocr_env()
+
+    subprocess.run([OCR_PY, OCR_SCRIPT, str(shot_dir)], check=True, env=env)
+    print(f"✔ OCR done: {shot_dir / 'ocr_result.json'}")
+
+
+def start_ocr_subprocess(
+    shot_dir: Path,
+):
+    """
+    常駐OCR workerへ非同期要求を送る。
+    呼び出し側APIは従来と同じ。
+    """
+    return start_book_ocr(
+        shot_dir
+    )
+
+
+def wait_ocr_subprocess(
+    proc,
+    *,
+    timeout: float | None = None,
+) -> str:
+    """
+    常駐OCR workerの完了待ち。
+    """
+    return wait_book_ocr(
+        proc,
+        timeout=timeout,
+    )
+
+
+def merge_ocr_and_masks(
+    query: str,
+    masks,
+    shot_dir: Path,
+    interactive: bool = True,
+    threshold: int = 40,
+):
+    """
+    OCR 結果(json) と SAM マスクを統合して、選択マスクを返す。
+    """
+    results = match_text_to_mask_main(query, masks, shot_dir, threshold=threshold)
+
+    book_name = results[0]["name"] if results else None
+
+    sel_idx = None
+    if not interactive:
+        sel_idx = 1
+
+    if book_name:
+        m = re.search(r"(\d+)$", book_name)  # 末尾の連続数字
+        if m:
+            sel_idx = int(m.group(1))
+
+    if sel_idx is None:
+        raise RuntimeError("マスクIDが選べませんでした（OCR結果なし or 対応付け失敗）")
+
+    sel_mask = masks[sel_idx - 1]
+    mask01 = (np.asarray(sel_mask) > 0).astype(np.uint8)
+
+    return {
+        "results": results,
+        "book_name": book_name,
+        "sel_idx": sel_idx,
+        "sel_mask": sel_mask,
+        "mask01": mask01,
+    }
+
 
 
 def _poly_from_any(value):
@@ -2508,12 +2888,17 @@ def refine_mask_by_spine_column_length_after_depth(
     return (mask_after, depth_after, info) if return_info else (mask_after, depth_after)
 
 
-
-def _longest_occupied_metric_segment(
-    values: np.ndarray,
-    origin: float,
-    bin_size: float,
-    gap_allow_bins: int,
+def estimate_book_width_from_filtered_mask_axis(
+    mask01: np.ndarray,
+    depth_masked: np.ndarray,
+    intr,
+    depth_scale: float,
+    column_info: dict | None,
+    refine_info: dict | None = None,
+    *,
+    width_percentiles: tuple[float, float] = (2.0, 98.0),
+    min_width_mm: float = 2.0,
+    max_width_mm: float = 150.0,
 ):
     """
     m単位など任意実数座標用の連続run長計算。
@@ -3811,34 +4196,14 @@ def _extract_image_axis_center_for_plane_column_prune(refine_info: dict | None, 
     if n < 1e-9:
         return None, None, {"used": False, "reason": "invalid image axis", "source": source}
 
-    # OCR延長帯保護は背表紙文字帯を守るために有効だが、
-    # ケース4のように側面候補を大量に救済すると側面が残る。
-    # そのため、削除候補のうちOCR保護で救済される割合が大きすぎる場合は、
-    # 削除候補側のOCR救済を無効化する。すでにkeepされているcore内は影響しない。
-    raw_rescue_mask = removed_candidate_before_ocr_protection & ocr_protection_point
-    raw_rescue_count = int(np.count_nonzero(raw_rescue_mask))
-    removed_candidate_count_before_ocr = int(np.count_nonzero(removed_candidate_before_ocr_protection))
-    rescue_ratio = float(raw_rescue_count / max(removed_candidate_count_before_ocr, 1))
-    ocr_protection_limited = False
-    ocr_protection_limit_reason = None
-    effective_ocr_protection_point = ocr_protection_point.copy()
-    if ocr_extended_protection_used and removed_candidate_count_before_ocr >= int(one_sided_min_candidate_points):
-        if rescue_ratio > float(ocr_extended_max_rescue_ratio):
-            # candidate側だけ救済しない。core内は元々keepなので保護不要。
-            effective_ocr_protection_point = ocr_protection_point & keep_point_before_ocr_protection
-            ocr_protection_limited = True
-            ocr_protection_limit_reason = (
-                f"OCR extended protection rescued too many candidate-side points: "
-                f"rescue_ratio={rescue_ratio:.3f} > {float(ocr_extended_max_rescue_ratio):.3f}"
-            )
+    return axis / n, np.asarray(center, dtype=np.float64).reshape(2), {
+        "used": True,
+        "reason": "ok",
+        "source": source,
+        "axis_image_xy": [float(axis[0] / n), float(axis[1] / n)],
+        "center_image_uv": [float(center[0]), float(center[1])],
+    }
 
-    if ocr_extended_protection_used:
-        keep_point = keep_point_before_ocr_protection | effective_ocr_protection_point
-    else:
-        keep_point = keep_point_before_ocr_protection
-
-    rescued_by_ocr_protection_count = int(np.count_nonzero(removed_candidate_before_ocr_protection & effective_ocr_protection_point))
-    ocr_protected_point_count = int(np.count_nonzero(effective_ocr_protection_point))
 
 def _make_plane_frame_axis_from_ocr_or_pca(
     points_projected: np.ndarray,
@@ -3868,38 +4233,13 @@ def _make_plane_frame_axis_from_ocr_or_pca(
         return None, None, None, info
     normal = normal / n_norm
 
-    # component filter で保護帯の点が落ちた場合は再度救済する．
-    # OCR文字領域をaxis方向に延長した帯は信頼領域として扱うため，最終出力でも削らない．
-    if ocr_extended_protection_used:
-        protected_after_component = np.zeros_like(mask01, dtype=np.uint8)
-        protected_after_component[ys[effective_ocr_protection_point], xs[effective_ocr_protection_point]] = 1
-        mask_after = ((mask_after > 0) | (protected_after_component > 0)).astype(np.uint8)
+    centroid = np.mean(pts_proj, axis=0)
+    axis_img, center_img, img_info = _extract_image_axis_center_for_plane_column_prune(refine_info, mask01)
+    info["image_axis_info"] = img_info
 
-    profile_side_suppression_info = {"used": False, "reason": "disabled"}
-    if bool(post_profile_side_suppression):
-        try:
-            mask_profile, profile_side_suppression_info = _suppress_side_protrusions_axis_profile(
-                mask_after,
-                axis=axis,
-                center=center,
-                bin_size_px=8.0,
-                profile_width_margin=float(post_profile_width_margin),
-                min_profile_half_width_px=14.0,
-                max_profile_shrink_ratio=float(post_profile_max_shrink_ratio),
-            )
-            if isinstance(profile_side_suppression_info, dict) and profile_side_suppression_info.get("used"):
-                mask_after = mask_profile.astype(np.uint8)
-                # OCR保護が制限されていない場合だけ、最終的に保護点を戻す。
-                # 制限されたケースでは、側面候補を守りすぎないことを優先する。
-                if ocr_extended_protection_used and not ocr_protection_limited:
-                    protected_after_profile = np.zeros_like(mask01, dtype=np.uint8)
-                    protected_after_profile[ys[effective_ocr_protection_point], xs[effective_ocr_protection_point]] = 1
-                    mask_after = ((mask_after > 0) | (protected_after_profile > 0)).astype(np.uint8)
-        except Exception as e:
-            profile_side_suppression_info = {"used": False, "reason": f"error: {e}"}
-
-    depth_after = depth_masked.copy()
-    depth_after[mask_after == 0] = 0
+    a_axis = None
+    center3d = None
+    axis_source = None
 
     if axis_img is not None and center_img is not None:
         # OCR画像上の中心と，中心から少し動かした点のレイをRANSAC平面に交差させる．
@@ -3950,100 +4290,10 @@ def _make_plane_frame_axis_from_ocr_or_pca(
         "used": True,
         "reason": "ok",
         "axis_source": axis_source,
-        "center_source": center_source,
-        "axis": [float(axis[0]), float(axis[1])],
-        "normal": [float(normal[0]), float(normal[1])],
-        "center": [float(center[0]), float(center[1])],
-        "t_min_all": float(t_min_all),
-        "t_max_all": float(t_max_all),
-        "s_min_all": float(s_min_all),
-        "s_max_all": float(s_max_all),
-        "n_t_bins": int(n_t_bins),
-        "seed_t": float(seed_t),
-        "seed_bin": int(seed_bin),
-        "global_max_length_px": float(global_max),
-        "max_length_px": float(global_max),
-        "robust_reference_length_px": float(robust_reference),
-        "reference_length_px": float(robust_reference),
-        "reference_source": reference_source,
-        "core_threshold_px": float(core_threshold),
-        "relaxed_threshold_px": float(relaxed_threshold),
-        "length_threshold_px": float(relaxed_threshold),
-        "effective_min_length_ratio": float(effective_min_ratio),
-        "effective_relaxed_edge_length_ratio": float(effective_relaxed_ratio),
-        "shape_width_median_px": None if shape_width_median_px is None else float(shape_width_median_px),
-        "seed_width_profile_info": seed_width_profile_info,
-        "seed_guard_width_source": seed_guard_width_source,
-        "seed_guard_base_width_px": None if seed_guard_base_width_px is None else float(seed_guard_base_width_px),
-        "seed_guard_used": bool(seed_guard_used),
-        "seed_guard_half_width_px": None if seed_guard_half_width_px is None else float(seed_guard_half_width_px),
-        "seed_guard_width_px": None if seed_guard_half_width_px is None else float(2.0 * seed_guard_half_width_px),
-        "good_bins": [int(v) for v in good_bins.tolist()],
-        "relaxed_bins": [int(v) for v in relaxed_bins.tolist()],
-        "seed_guard_bins": [int(v) for v in seed_guard_bins.tolist()],
-        "one_sided_removal_used": bool(side_removal_used),
-        "remove_side": remove_side,
-        "protected_side": protected_side,
-        "opposite_side_protected": bool(side_removal_used),
-        "side_decision_ambiguous": bool(side_decision_ambiguous),
-        "ocr_extended_protection_used": bool(ocr_extended_protection_used),
-        "ocr_extended_protection_t_min": None if ocr_protection_t_min is None else float(ocr_protection_t_min),
-        "ocr_extended_protection_t_max": None if ocr_protection_t_max is None else float(ocr_protection_t_max),
-        "ocr_extended_protection_width_px": None if ocr_protection_width_px is None else float(ocr_protection_width_px),
-        "ocr_extended_protection_margin_px": float(ocr_protection_margin),
-        "ocr_extended_protected_point_count": int(ocr_protected_point_count),
-        "rescued_by_ocr_extended_protection_count": int(rescued_by_ocr_protection_count),
-        "ocr_extended_raw_rescue_count": int(raw_rescue_count),
-        "ocr_extended_raw_rescue_ratio": float(rescue_ratio),
-        "ocr_extended_protection_limited": bool(ocr_protection_limited),
-        "ocr_extended_protection_limit_reason": ocr_protection_limit_reason,
-        "removed_candidate_count_before_ocr_protection": int(removed_candidate_count_before_ocr),
-        "post_profile_side_suppression_info": profile_side_suppression_info,
-        "seed_t_source": str(seed_t_source),
-        "mask_centroid_t_for_seed": None if mask_centroid_t_for_seed is None else float(mask_centroid_t_for_seed),
-        "ocr_extended_protected_bins": [int(v) for v in np.where(ocr_protected_bins)[0].tolist()],
-        "negative_candidate_points": int(negative_candidate_points),
-        "positive_candidate_points": int(positive_candidate_points),
-        "negative_candidate_length_sum": float(negative_candidate_length_sum),
-        "positive_candidate_length_sum": float(positive_candidate_length_sum),
-        "negative_side_score": float(negative_side_score),
-        "positive_side_score": float(positive_side_score),
-        "core_group": [int(g0), int(g1)],
-        "core_t_min": float(t_min_all + g0 * t_bin_size_px),
-        "core_t_max": float(t_min_all + (g1 + 1) * t_bin_size_px),
-        "groups": [[int(a), int(b)] for a, b in _groups(keep_bin_indices)],
-        "selected_group": [int(g0), int(g1)],
-        "selected_group_distance_from_seed_bins": int(_dist_group_to_seed(g0, g1)),
-        "selected_bin_count": int(selected_bin_count),
-        "selected_t_min": float(t_min_all + g0 * t_bin_size_px),
-        "selected_t_max": float(t_min_all + (g1 + 1) * t_bin_size_px),
-        "valid_count_after": int(valid_after_count),
-        "valid_keep_ratio": float(valid_keep_ratio),
-        "component_filter": component_info,
-        "column_records": [
-            {
-                "t_bin": int(r["t_bin"]),
-                "point_count": int(r["point_count"]),
-                "length_px": float(r["length_px"]),
-                "s_min": None if r.get("s_min") is None else float(r["s_min"]),
-                "s_max": None if r.get("s_max") is None else float(r["s_max"]),
-                "length_source": r.get("length_source"),
-                "run_length_px": None if r.get("run_length_px") is None else float(r["run_length_px"]),
-                "span_length_px": None if r.get("span_length_px") is None else float(r["span_length_px"]),
-                "run_point_ratio": None if r.get("run_point_ratio") is None else float(r["run_point_ratio"]),
-                "occupancy_density": None if r.get("occupancy_density") is None else float(r["occupancy_density"]),
-                "point_count_in_run": None if r.get("point_count_in_run") is None else int(r["point_count_in_run"]),
-                "gap_allow_bins": None if r.get("gap_allow_bins") is None else int(r["gap_allow_bins"]),
-                "is_good": bool(r.get("is_good", False)),
-                "is_relaxed_good": bool(r.get("is_relaxed_good", False)),
-                "is_seed_guard": bool(r.get("is_seed_guard", False)),
-                "is_selected": bool(r.get("is_selected", False)),
-                "is_removed_candidate_side": bool(r.get("is_removed_candidate_side", False)),
-                "is_opposite_side_protected": bool(r.get("is_opposite_side_protected", False)),
-                "is_ocr_extended_protected": bool(r.get("is_ocr_extended_protected", False)),
-            }
-            for r in column_records
-        ],
+        "plane_normal": [float(v) for v in normal],
+        "a_axis": [float(v) for v in a_axis],
+        "b_axis": [float(v) for v in b_axis],
+        "center3d_m": [float(v) for v in center3d],
     })
     return a_axis, b_axis, center3d, info
 
@@ -6279,2523 +6529,6 @@ def _get_sam_runner_compat(
     return runner
 
 
-
-def _intr_params_for_plane_filter(intr):
-    """pyrealsense2.intrinsics 互換の内部パラメータをfloatで取り出す．"""
-    return {
-        "width": int(getattr(intr, "width", 0)),
-        "height": int(getattr(intr, "height", 0)),
-        "fx": float(getattr(intr, "fx")),
-        "fy": float(getattr(intr, "fy")),
-        "ppx": float(getattr(intr, "ppx")),
-        "ppy": float(getattr(intr, "ppy")),
-    }
-
-
-def _mask_depth_to_points_uv_for_plane_filter(
-    mask01: np.ndarray,
-    depth_masked: np.ndarray,
-    intr,
-    depth_scale: float,
-) -> tuple[np.ndarray, np.ndarray]:
-    """
-    mask & depth>0 の画素をカメラ座標点群とuvへ変換する．
-    戻り値:
-      points_xyz_m: (N,3) [m]
-      uv:           (N,2) [u,v] int
-    """
-    mask01 = (np.asarray(mask01) > 0).astype(np.uint8)
-    depth = np.asarray(depth_masked)
-    valid = (mask01 > 0) & (depth > 0)
-    ys, xs = np.where(valid)
-    if xs.size == 0:
-        return np.empty((0, 3), dtype=np.float64), np.empty((0, 2), dtype=np.int32)
-
-    z = depth[ys, xs].astype(np.float64) * float(depth_scale)
-    good = np.isfinite(z) & (z > 0.0)
-    xs = xs[good].astype(np.float64)
-    ys = ys[good].astype(np.float64)
-    z = z[good]
-    if z.size == 0:
-        return np.empty((0, 3), dtype=np.float64), np.empty((0, 2), dtype=np.int32)
-
-    fx = float(intr.fx)
-    fy = float(intr.fy)
-    ppx = float(intr.ppx)
-    ppy = float(intr.ppy)
-
-    x = (xs - ppx) / fx * z
-    y = (ys - ppy) / fy * z
-    pts = np.stack([x, y, z], axis=1).astype(np.float64)
-    uv = np.stack([xs.astype(np.int32), ys.astype(np.int32)], axis=1)
-    return pts, uv
-
-
-def _fit_plane_ransac_open3d_for_spine(
-    points_xyz_m: np.ndarray,
-    *,
-    distance_threshold_m: float = 0.008,
-    ransac_n: int = 3,
-    num_iterations: int = 1200,
-):
-    """Open3Dで平面RANSACを実行し，plane_modelとinlier maskを返す．"""
-    pts = np.asarray(points_xyz_m, dtype=np.float64).reshape(-1, 3)
-    info = {
-        "used": False,
-        "reason": "not started",
-        "point_count": int(pts.shape[0]),
-        "distance_threshold_m": float(distance_threshold_m),
-        "ransac_n": int(ransac_n),
-        "num_iterations": int(num_iterations),
-    }
-    if pts.shape[0] < max(int(ransac_n), 3):
-        info["reason"] = "too few points"
-        return None, np.zeros((pts.shape[0],), dtype=bool), info
-
-    try:
-        pcd = o3d.geometry.PointCloud()
-        pcd.points = o3d.utility.Vector3dVector(pts)
-        plane_model, inlier_indices = pcd.segment_plane(
-            distance_threshold=float(distance_threshold_m),
-            ransac_n=int(ransac_n),
-            num_iterations=int(num_iterations),
-        )
-        inlier_mask = np.zeros((pts.shape[0],), dtype=bool)
-        inlier_mask[np.asarray(inlier_indices, dtype=np.int64)] = True
-        inlier_count = int(np.count_nonzero(inlier_mask))
-        info.update({
-            "used": True,
-            "reason": "ok",
-            "plane_model": [float(v) for v in plane_model],
-            "inlier_count": int(inlier_count),
-            "inlier_ratio": float(inlier_count / max(pts.shape[0], 1)),
-        })
-        return np.asarray(plane_model, dtype=np.float64), inlier_mask, info
-    except Exception as e:
-        info.update({"used": False, "reason": f"Open3D segment_plane failed: {e}"})
-        return None, np.zeros((pts.shape[0],), dtype=bool), info
-
-
-def _point_plane_distance_for_spine(points_xyz_m: np.ndarray, plane_model) -> np.ndarray:
-    """plane_model=[a,b,c,d] に対する点群の符号なし距離[m]を返す．"""
-    pts = np.asarray(points_xyz_m, dtype=np.float64).reshape(-1, 3)
-    plane = np.asarray(plane_model, dtype=np.float64).reshape(4)
-    normal = plane[:3]
-    d = float(plane[3])
-    n_norm = float(np.linalg.norm(normal))
-    if n_norm < 1e-12:
-        return np.full((pts.shape[0],), np.inf, dtype=np.float64)
-    return np.abs(pts @ normal + d) / n_norm
-
-
-def _project_points_to_plane_for_post_filter(points_xyz_m: np.ndarray, plane_model):
-    """点群をRANSAC平面へ直交射影する．"""
-    pts = np.asarray(points_xyz_m, dtype=np.float64).reshape(-1, 3)
-    plane = np.asarray(plane_model, dtype=np.float64).reshape(4)
-    n = plane[:3].astype(np.float64)
-    d = float(plane[3])
-    n_norm = float(np.linalg.norm(n))
-    if n_norm < 1e-12:
-        return pts.copy(), None, None
-    n = n / n_norm
-    # 正規化後の平面式は n・x + d_norm = 0
-    d_norm = d / n_norm
-    signed = pts @ n + d_norm
-    proj = pts - signed[:, None] * n[None, :]
-    return proj, n, d_norm
-
-
-def _intersect_pixel_ray_with_plane(u: float, v: float, intr, plane_model):
-    """画素(u,v)のカメラレイと平面の交点を返す．失敗時None．"""
-    plane = np.asarray(plane_model, dtype=np.float64).reshape(4)
-    n = plane[:3].astype(np.float64)
-    d = float(plane[3])
-    ray = np.asarray([
-        (float(u) - float(intr.ppx)) / float(intr.fx),
-        (float(v) - float(intr.ppy)) / float(intr.fy),
-        1.0,
-    ], dtype=np.float64)
-    denom = float(np.dot(n, ray))
-    if abs(denom) < 1e-12:
-        return None
-    t = -d / denom
-    if not np.isfinite(t) or t <= 0.0:
-        return None
-    return ray * t
-
-
-def _extract_image_axis_center_for_plane_column_prune(refine_info: dict | None, mask01: np.ndarray):
-    """
-    OCR文字領域由来の画像上a方向と中心を返す．
-    refine_info["axis"] があればそれを優先し，無ければ selected_ocr_polygon から求める．
-    """
-    info = refine_info if isinstance(refine_info, dict) else {}
-
-    center = None
-    axis = None
-    source = "none"
-
-    if info.get("axis") is not None:
-        try:
-            axis = np.asarray(info.get("axis"), dtype=np.float64).reshape(2)
-            source = str(info.get("axis_source", "refine_info_axis"))
-        except Exception:
-            axis = None
-
-    if info.get("ocr_center") is not None:
-        try:
-            center = np.asarray(info.get("ocr_center"), dtype=np.float64).reshape(2)
-        except Exception:
-            center = None
-
-    selected = info.get("selected_ocr_polygon") if isinstance(info, dict) else None
-    if (axis is None or center is None) and isinstance(selected, dict):
-        poly = _poly_from_any(selected.get("poly"))
-        if poly is not None:
-            c, a_poly, _, _ = _polygon_center_and_axis(poly)
-            if c is not None and center is None:
-                center = np.asarray(c, dtype=np.float64).reshape(2)
-            if a_poly is not None and axis is None:
-                mask_axis = _mask_pca_axis(mask01)
-                axis, kind = _choose_axis_consistent_with_mask(a_poly, mask_axis)
-                source = f"selected_ocr_polygon_{kind}"
-
-    if center is None:
-        center = _mask_centroid(mask01)
-        if center is not None:
-            source += "+mask_centroid_center"
-
-    if axis is None:
-        axis = _mask_pca_axis(mask01)
-        if axis is not None:
-            source = "mask_pca_axis_fallback"
-
-    if center is None or axis is None:
-        return None, None, {"used": False, "reason": "axis or center unavailable", "source": source}
-
-    axis = np.asarray(axis, dtype=np.float64).reshape(2)
-    n = float(np.linalg.norm(axis))
-    if n < 1e-9:
-        return None, None, {"used": False, "reason": "invalid image axis", "source": source}
-
-    return axis / n, np.asarray(center, dtype=np.float64).reshape(2), {
-        "used": True,
-        "reason": "ok",
-        "source": source,
-        "axis_image_xy": [float(axis[0] / n), float(axis[1] / n)],
-        "center_image_uv": [float(center[0]), float(center[1])],
-    }
-
-
-def _make_plane_frame_axis_from_ocr_or_pca(
-    points_projected: np.ndarray,
-    plane_model,
-    intr,
-    refine_info: dict | None,
-    mask01: np.ndarray,
-):
-    """
-    RANSAC平面上の列長フィルタ用座標系を作る．
-
-    a軸: 原則としてOCR文字領域の第一主成分方向を，RANSAC平面へ持ち上げた方向
-    b軸: a軸と平面法線に直交する方向
-    フォールバック: RANSAC後点群の3D PCA第1主成分
-    """
-    pts_proj = np.asarray(points_projected, dtype=np.float64).reshape(-1, 3)
-    info = {"used": False, "reason": "not started"}
-    if pts_proj.shape[0] < 3:
-        info["reason"] = "too few projected points"
-        return None, None, None, info
-
-    plane = np.asarray(plane_model, dtype=np.float64).reshape(4)
-    normal = plane[:3].astype(np.float64)
-    n_norm = float(np.linalg.norm(normal))
-    if n_norm < 1e-12:
-        info["reason"] = "invalid plane normal"
-        return None, None, None, info
-    normal = normal / n_norm
-
-    centroid = np.mean(pts_proj, axis=0)
-    axis_img, center_img, img_info = _extract_image_axis_center_for_plane_column_prune(refine_info, mask01)
-    info["image_axis_info"] = img_info
-
-    a_axis = None
-    center3d = None
-    axis_source = None
-
-    if axis_img is not None and center_img is not None:
-        # OCR画像上の中心と，中心から少し動かした点のレイをRANSAC平面に交差させる．
-        delta_px = 80.0
-        u0, v0 = float(center_img[0]), float(center_img[1])
-        u1, v1 = u0 + float(axis_img[0]) * delta_px, v0 + float(axis_img[1]) * delta_px
-        x0 = _intersect_pixel_ray_with_plane(u0, v0, intr, plane)
-        x1 = _intersect_pixel_ray_with_plane(u1, v1, intr, plane)
-        if x0 is not None and x1 is not None:
-            v3 = x1 - x0
-            # 念のため平面法線成分を落とす．
-            v3 = v3 - float(np.dot(v3, normal)) * normal
-            vn = float(np.linalg.norm(v3))
-            if vn > 1e-9:
-                a_axis = v3 / vn
-                center3d = x0 - float(np.dot(x0 - centroid, normal)) * normal
-                axis_source = "ocr_image_axis_intersected_with_ransac_plane"
-
-    if a_axis is None:
-        # フォールバック: RANSAC後点群の平面上PCA第1主成分
-        centered = pts_proj - centroid
-        try:
-            cov = np.cov(centered.T)
-            vals, vecs = np.linalg.eigh(cov)
-            cand = vecs[:, int(np.argmax(vals))].astype(np.float64)
-            cand = cand - float(np.dot(cand, normal)) * normal
-            cn = float(np.linalg.norm(cand))
-            if cn > 1e-9:
-                a_axis = cand / cn
-                center3d = centroid
-                axis_source = "projected_points_3d_pca_fallback"
-        except Exception as e:
-            info["pca_error"] = str(e)
-
-    if a_axis is None or center3d is None:
-        info["reason"] = "failed to build plane a-axis"
-        return None, None, None, info
-
-    b_axis = np.cross(normal, a_axis)
-    bn = float(np.linalg.norm(b_axis))
-    if bn < 1e-9:
-        info["reason"] = "failed to build plane b-axis"
-        return None, None, None, info
-    b_axis = b_axis / bn
-
-    # 符号は任意だが，画像上のOCR方向とおおむね揃うようにaの向きだけ調整する．
-    info.update({
-        "used": True,
-        "reason": "ok",
-        "axis_source": axis_source,
-        "plane_normal": [float(v) for v in normal],
-        "a_axis": [float(v) for v in a_axis],
-        "b_axis": [float(v) for v in b_axis],
-        "center3d_m": [float(v) for v in center3d],
-    })
-    return a_axis, b_axis, center3d, info
-
-
-def _save_post_ransac_plane_a95_debug(
-    shot_dir: Path,
-    color_np: np.ndarray,
-    mask_before: np.ndarray,
-    mask_after: np.ndarray,
-    depth_before: np.ndarray,
-    depth_after: np.ndarray,
-    points_before: np.ndarray,
-    uv_before: np.ndarray,
-    keep_point_mask: np.ndarray,
-    info: dict,
-    stem: str,
-):
-    """RANSAC平面内95%列長フィルタのデバッグ画像・PLY・ログを保存する．"""
-    debug_dir = Path(shot_dir) / "debug_post_ransac_plane_a95"
-    debug_dir.mkdir(parents=True, exist_ok=True)
-
-    mask_before = (np.asarray(mask_before) > 0).astype(np.uint8)
-    mask_after = (np.asarray(mask_after) > 0).astype(np.uint8)
-    valid_before = ((mask_before > 0) & (np.asarray(depth_before) > 0)).astype(np.uint8)
-    valid_after = ((mask_after > 0) & (np.asarray(depth_after) > 0)).astype(np.uint8)
-    removed = ((valid_before == 1) & (valid_after == 0)).astype(np.uint8)
-    kept = ((valid_before == 1) & (valid_after == 1)).astype(np.uint8)
-
-    cv2.imwrite(str(debug_dir / f"{stem}_valid_before.png"), valid_before * 255)
-    cv2.imwrite(str(debug_dir / f"{stem}_valid_after.png"), valid_after * 255)
-    cv2.imwrite(str(debug_dir / f"{stem}_removed.png"), removed * 255)
-
-    overlay = color_np.copy()
-    overlay[kept == 1] = (0, 255, 0)
-    overlay[removed == 1] = (0, 0, 255)
-    blended = cv2.addWeighted(color_np, 0.65, overlay, 0.35, 0)
-    cv2.imwrite(str(debug_dir / f"{stem}_overlay_kept_removed.png"), blended)
-
-    # 長さプロファイル
-    records = info.get("column_records", []) if isinstance(info, dict) else []
-    if records:
-        graph_w, graph_h = 1100, 360
-        margin_l, margin_r, margin_t, margin_b = 60, 25, 25, 50
-        graph = np.full((graph_h, graph_w, 3), 255, dtype=np.uint8)
-        plot_w = graph_w - margin_l - margin_r
-        plot_h = graph_h - margin_t - margin_b
-        max_len = max(float(info.get("max_length_m", 0.001)), 1e-6)
-        th = float(info.get("length_threshold_m", 0.0))
-        n = len(records)
-        y_th = int(round(margin_t + plot_h * (1.0 - min(th / max_len, 1.0))))
-        cv2.line(graph, (margin_l, y_th), (graph_w - margin_r, y_th), (0, 0, 255), 1)
-        cv2.putText(graph, "95% threshold", (margin_l + 5, max(18, y_th - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 0, 255), 1)
-        for i, rec in enumerate(records):
-            x0 = int(round(margin_l + plot_w * i / max(n, 1)))
-            x1 = int(round(margin_l + plot_w * (i + 1) / max(n, 1)))
-            length = float(rec.get("length_m", 0.0))
-            bar_h = int(round(plot_h * min(length / max_len, 1.0)))
-            y0 = margin_t + plot_h - bar_h
-            y1 = margin_t + plot_h
-            color = (180, 180, 180)
-            if bool(rec.get("is_good", False)):
-                color = (0, 180, 0)
-            if bool(rec.get("is_selected", False)):
-                color = (0, 120, 255)
-            cv2.rectangle(graph, (x0, y0), (max(x0 + 1, x1 - 1), y1), color, -1)
-        cv2.line(graph, (margin_l, margin_t), (margin_l, margin_t + plot_h), (0, 0, 0), 1)
-        cv2.line(graph, (margin_l, margin_t + plot_h), (graph_w - margin_r, margin_t + plot_h), (0, 0, 0), 1)
-        cv2.putText(graph, "b-bin on RANSAC plane", (graph_w // 2 - 90, graph_h - 16), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
-        cv2.putText(graph, "a length [m]", (5, margin_t + 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
-        cv2.imwrite(str(debug_dir / f"{stem}_plane_column_length_profile.png"), graph)
-
-    # PLY: before / after / removed / compare
-    pts = np.asarray(points_before, dtype=np.float64).reshape(-1, 3)
-    uv = np.asarray(uv_before, dtype=np.int32).reshape(-1, 2)
-    keep_point_mask = np.asarray(keep_point_mask, dtype=bool).reshape(-1)
-    if pts.shape[0] == keep_point_mask.shape[0] and pts.shape[0] == uv.shape[0] and pts.shape[0] > 0:
-        h, w = color_np.shape[:2]
-        valid_uv = (uv[:, 0] >= 0) & (uv[:, 0] < w) & (uv[:, 1] >= 0) & (uv[:, 1] < h)
-        colors_rgb = np.full((pts.shape[0], 3), 180, dtype=np.uint8)
-        bgr = color_np[uv[valid_uv, 1], uv[valid_uv, 0], :]
-        colors_rgb[valid_uv] = bgr[:, ::-1].astype(np.uint8)
-        colors_compare = colors_rgb.copy()
-        colors_compare[~keep_point_mask] = np.asarray([0, 0, 255], dtype=np.uint8)  # RGB blue
-        save_colored_ply_ascii(debug_dir / f"{stem}_before_rgb.ply", pts, colors_rgb)
-        save_colored_ply_ascii(debug_dir / f"{stem}_after_rgb.ply", pts[keep_point_mask], colors_rgb[keep_point_mask])
-        if np.any(~keep_point_mask):
-            removed_colors = np.tile(np.asarray([[0, 0, 255]], dtype=np.uint8), (int(np.count_nonzero(~keep_point_mask)), 1))
-            save_colored_ply_ascii(debug_dir / f"{stem}_removed_blue.ply", pts[~keep_point_mask], removed_colors)
-        save_colored_ply_ascii(debug_dir / f"{stem}_compare_kept_rgb_removed_blue.ply", pts, colors_compare)
-
-    save_json(debug_dir / f"{stem}_log.json", info)
-    print(f"✔ Saved post-RANSAC plane-a95 debug files: {debug_dir}")
-
-
-
-def _extract_previous_removed_side_sign_for_plane_a95(previous_side_info: dict | None):
-    """
-    前段の片側削除ログから，削った側を取り出す．
-
-    戻り値:
-      -1 : 画像座標系のt負側を削った
-      +1 : 画像座標系のt正側を削った
-      None : 不明
-    """
-    if not isinstance(previous_side_info, dict):
-        return None, {
-            "used": False,
-            "reason": "previous_side_info is not dict",
-        }
-
-    candidates = []
-
-    # 通常: column_info全体が渡される想定．
-    if isinstance(previous_side_info.get("one_sided_post_final_column_prune"), dict):
-        candidates.append(("one_sided_post_final_column_prune", previous_side_info["one_sided_post_final_column_prune"]))
-
-    # refine_mask_by_spine_column_length_after_depth の結果そのもの，または column_info 全体．
-    candidates.append(("previous_side_info_self", previous_side_info))
-
-    # 念のためネストも見る．
-    for key in ("column_info", "spine_column_length_after_depth", "candidate_seed_guard", "candidate_no_seed_guard"):
-        if isinstance(previous_side_info.get(key), dict):
-            candidates.append((key, previous_side_info[key]))
-
-    for source_name, info in candidates:
-        if not isinstance(info, dict):
-            continue
-
-        # apply_one_sided_short_column_prune_after_final のログ．
-        if info.get("removed_side_sign") is not None:
-            try:
-                sign = int(info.get("removed_side_sign"))
-                if sign < 0:
-                    return -1, {
-                        "used": True,
-                        "reason": "ok",
-                        "source": source_name,
-                        "field": "removed_side_sign",
-                        "removed_side_sign": -1,
-                        "removed_side_name": info.get("removed_side_name"),
-                        "removed_side_source": info.get("removed_side_source"),
-                    }
-                if sign > 0:
-                    return +1, {
-                        "used": True,
-                        "reason": "ok",
-                        "source": source_name,
-                        "field": "removed_side_sign",
-                        "removed_side_sign": +1,
-                        "removed_side_name": info.get("removed_side_name"),
-                        "removed_side_source": info.get("removed_side_source"),
-                    }
-            except Exception:
-                pass
-
-        # refine_mask_by_spine_column_length_after_depth のログ．
-        # remove_side は画像t座標系の positive / negative．
-        remove_side = info.get("remove_side")
-        if remove_side == "negative":
-            return -1, {
-                "used": True,
-                "reason": "ok",
-                "source": source_name,
-                "field": "remove_side",
-                "remove_side": "negative",
-            }
-        if remove_side == "positive":
-            return +1, {
-                "used": True,
-                "reason": "ok",
-                "source": source_name,
-                "field": "remove_side",
-                "remove_side": "positive",
-            }
-
-    return None, {
-        "used": False,
-        "reason": "previous removed side is unavailable",
-    }
-
-
-def _map_image_t_side_to_plane_b_side(
-    refine_info: dict | None,
-    mask01: np.ndarray,
-    intr,
-    plane_model,
-    b_axis: np.ndarray,
-):
-    """
-    画像座標系のt正方向が，RANSAC平面上のb正方向と同じかを求める．
-
-    画像側:
-      axis   = 背表紙長手方向
-      normal = [-axis_y, axis_x] = t正方向
-
-    3D側:
-      b_axis = RANSAC平面上の幅方向
-
-    戻り値:
-      +1 : 画像t正方向 ≒ 平面b正方向
-      -1 : 画像t正方向 ≒ 平面b負方向
-      None : 判定不能
-    """
-    info = {
-        "used": False,
-        "reason": "not started",
-    }
-
-    try:
-        axis_img, center_img, img_info = _extract_image_axis_center_for_plane_column_prune(
-            refine_info,
-            mask01,
-        )
-        info["image_axis_info"] = img_info
-
-        if axis_img is None or center_img is None:
-            info["reason"] = "image axis or center unavailable"
-            return None, info
-
-        axis_img = np.asarray(axis_img, dtype=np.float64).reshape(2)
-        n = float(np.linalg.norm(axis_img))
-        if n < 1e-9:
-            info["reason"] = "invalid image axis"
-            return None, info
-        axis_img = axis_img / n
-
-        # 画像上のt正方向．
-        normal_img = np.asarray([-axis_img[1], axis_img[0]], dtype=np.float64)
-
-        u0, v0 = float(center_img[0]), float(center_img[1])
-        delta_px = 80.0
-        u1 = u0 + normal_img[0] * delta_px
-        v1 = v0 + normal_img[1] * delta_px
-
-        x0 = _intersect_pixel_ray_with_plane(u0, v0, intr, plane_model)
-        x1 = _intersect_pixel_ray_with_plane(u1, v1, intr, plane_model)
-
-        if x0 is None or x1 is None:
-            info["reason"] = "failed to intersect image normal rays with plane"
-            return None, info
-
-        v3 = np.asarray(x1, dtype=np.float64) - np.asarray(x0, dtype=np.float64)
-        b_axis = np.asarray(b_axis, dtype=np.float64).reshape(3)
-        bn = float(np.linalg.norm(b_axis))
-        if bn < 1e-9:
-            info["reason"] = "invalid b_axis"
-            return None, info
-        b_axis = b_axis / bn
-
-        dot = float(np.dot(v3, b_axis))
-        if abs(dot) < 1e-9:
-            info["reason"] = "image t direction is unstable to b_axis"
-            return None, info
-
-        sign = +1 if dot > 0 else -1
-        info.update({
-            "used": True,
-            "reason": "ok",
-            "image_t_positive_to_plane_b_sign": int(sign),
-            "dot_image_t_with_b_axis": float(dot),
-            "normal_image_xy": [float(normal_img[0]), float(normal_img[1])],
-        })
-        return sign, info
-
-    except Exception as e:
-        info["reason"] = f"error: {e}"
-        return None, info
-
-def apply_post_ransac_plane_a95_column_prune(
-    mask01: np.ndarray,
-    depth_masked: np.ndarray,
-    intr,
-    depth_scale: float,
-    plane_model,
-    refine_info: dict | None,
-    image_shape: tuple[int, int],
-    *,
-    shot_dir: str | Path | None = None,
-    color_np: np.ndarray | None = None,
-    stem: str = "post_ransac_plane_a95",
-    b_bin_size_m: float = 0.004,
-    length_ratio: float = 0.90,
-    span_percentiles: tuple[float, float] = (2.0, 98.0),
-    a_bin_size_m: float = 0.003,
-    a_gap_allow_m: float = 0.016,
-    min_occupancy_density: float = 0.12,
-    min_point_count_ratio_to_core: float = 0.06,
-    protect_near_threshold_ratio: float = 0.95,
-    min_points_per_bin: int = 6,
-    min_positive_bins: int = 2,
-    bridge_gap_bins: int = 1,
-    min_valid_keep_ratio: float = 0.35,
-    max_removed_ratio: float = 0.70,
-    small_component_area_ratio: float = 0.0003,
-    previous_side_info: dict | None = None,
-    one_sided_from_previous: bool = True,
-    skip_if_previous_side_unknown: bool = True,
-    skip_if_ransac_removed_ratio_over: float = 0.22,
-    return_info: bool = False,
-):
-    """
-    RANSAC後・calculate_yaw前に行う最終列長フィルタの安全版。
-
-    主な修正:
-      - a方向長さはpercentile spanではなく、m単位continuous_runで計算する。
-      - 点が疎な端binはgood扱いしない。
-      - 前段で削った側だけを削る。
-      - thresholdギリギリのbinは背表紙端の可能性が高いため保護する。
-      - RANSAC自体が大きく削った場合は追加削除をskipする。
-    """
-    H, W = int(image_shape[0]), int(image_shape[1])
-    mask_before = (np.asarray(mask01) > 0).astype(np.uint8)
-    depth_before = np.asarray(depth_masked).copy()
-    valid_before_count = int(np.count_nonzero((mask_before > 0) & (depth_before > 0)))
-    info = {
-        "used": False,
-        "reason": "not started",
-        "algorithm": "post_ransac_plane_metric_continuous_run_density_guard_one_sided",
-        "metric_continuous_run_fix": True,
-        "b_bin_size_m": float(b_bin_size_m),
-        "a_bin_size_m": float(a_bin_size_m),
-        "a_gap_allow_m": float(a_gap_allow_m),
-        "length_ratio": float(length_ratio),
-        "span_percentiles": [float(span_percentiles[0]), float(span_percentiles[1])],
-        "min_occupancy_density": float(min_occupancy_density),
-        "min_point_count_ratio_to_core": float(min_point_count_ratio_to_core),
-        "protect_near_threshold_ratio": float(protect_near_threshold_ratio),
-        "min_points_per_bin": int(min_points_per_bin),
-        "min_positive_bins": int(min_positive_bins),
-        "bridge_gap_bins": int(bridge_gap_bins),
-        "min_valid_keep_ratio": float(min_valid_keep_ratio),
-        "max_removed_ratio": float(max_removed_ratio),
-        "one_sided_from_previous": bool(one_sided_from_previous),
-        "skip_if_previous_side_unknown": bool(skip_if_previous_side_unknown),
-        "skip_if_ransac_removed_ratio_over": float(skip_if_ransac_removed_ratio_over),
-        "valid_count_before": int(valid_before_count),
-    }
-
-    if plane_model is None:
-        info["reason"] = "plane_model is None; skipped"
-        return (mask_before, depth_before, info) if return_info else (mask_before, depth_before)
-
-    if isinstance(previous_side_info, dict):
-        rinfo_prev = previous_side_info.get("ransac_spine_plane")
-        if isinstance(rinfo_prev, dict):
-            try:
-                rr = float(rinfo_prev.get("removed_ratio", 0.0))
-                info["pre_post_ransac_removed_ratio"] = rr
-                if rr > float(skip_if_ransac_removed_ratio_over):
-                    info["reason"] = f"skipped because RANSAC already removed too much: removed_ratio={rr:.3f}"
-                    info["valid_count_after"] = int(valid_before_count)
-                    info["valid_keep_ratio"] = 1.0
-                    info["removed_count"] = 0
-                    info["removed_ratio"] = 0.0
-                    return (mask_before, depth_before, info) if return_info else (mask_before, depth_before)
-            except Exception:
-                pass
-
-    pts_all, uv_all = _mask_depth_to_points_uv_for_plane_filter(mask_before, depth_before, intr, depth_scale)
-    if pts_all.shape[0] < max(30, int(min_points_per_bin) * 2):
-        info["reason"] = "too few valid points"
-        return (mask_before, depth_before, info) if return_info else (mask_before, depth_before)
-
-    pts_proj, plane_normal, plane_d_norm = _project_points_to_plane_for_post_filter(pts_all, plane_model)
-    if plane_normal is None:
-        info["reason"] = "invalid plane_model"
-        return (mask_before, depth_before, info) if return_info else (mask_before, depth_before)
-
-    a_axis, b_axis, center3d, frame_info = _make_plane_frame_axis_from_ocr_or_pca(
-        points_projected=pts_proj,
-        plane_model=plane_model,
-        intr=intr,
-        refine_info=refine_info,
-        mask01=mask_before,
-    )
-    info["plane_frame"] = frame_info
-    if a_axis is None or b_axis is None or center3d is None:
-        info["reason"] = f"failed to build plane frame: {frame_info.get('reason')}"
-        return (mask_before, depth_before, info) if return_info else (mask_before, depth_before)
-
-    rel = pts_proj - np.asarray(center3d, dtype=np.float64).reshape(1, 3)
-    a_coords = rel @ a_axis
-    b_coords = rel @ b_axis
-
-    b_bin_size_m = max(float(b_bin_size_m), 1e-4)
-    a_bin_size_m = max(float(a_bin_size_m), 1e-5)
-    a_gap_allow_bins = int(round(float(a_gap_allow_m) / a_bin_size_m))
-    b_min = float(np.min(b_coords))
-    b_max = float(np.max(b_coords))
-    a_min_all = float(np.min(a_coords))
-    n_bins = int(np.floor((b_max - b_min) / b_bin_size_m)) + 1
-    if n_bins < 1:
-        info["reason"] = "invalid b bin count"
-        return (mask_before, depth_before, info) if return_info else (mask_before, depth_before)
-
-    b_bins = np.floor((b_coords - b_min) / b_bin_size_m).astype(np.int32)
-    b_bins = np.clip(b_bins, 0, n_bins - 1)
-
-    p_low = float(np.clip(float(span_percentiles[0]), 0.0, 49.0))
-    p_high = float(np.clip(float(span_percentiles[1]), 51.0, 100.0))
-    if p_high <= p_low:
-        p_low, p_high = 2.0, 98.0
-
-    counts_all = np.bincount(b_bins, minlength=n_bins).astype(np.int64)
-    core_count_ref = float(np.percentile(counts_all[counts_all > 0], 70.0)) if np.any(counts_all > 0) else 1.0
-    min_points_density_guard = max(int(min_points_per_bin), int(round(core_count_ref * float(min_point_count_ratio_to_core))))
-
-    records = []
-    lengths = np.zeros((n_bins,), dtype=np.float64)
-    density_ok = np.zeros((n_bins,), dtype=bool)
-    count_ok = np.zeros((n_bins,), dtype=bool)
-    for b in range(n_bins):
-        idx = np.where(b_bins == b)[0]
-        count = int(idx.size)
-        rec = {
-            "b_bin": int(b),
-            "b_min_m": float(b_min + b * b_bin_size_m),
-            "b_max_m": float(b_min + (b + 1) * b_bin_size_m),
-            "point_count": count,
-            "length_m": 0.0,
-            "run_length_m": 0.0,
-            "span_length_m": 0.0,
-            "a_min_m": None,
-            "a_max_m": None,
-            "is_good": False,
-            "is_good_by_length": False,
-            "is_good_by_density": False,
-            "is_good_by_count": False,
-            "is_near_threshold_protected": False,
-            "is_selected": False,
-            "is_deleted_by_one_sided_previous_side": False,
-        }
-        if count >= int(min_points_per_bin):
-            aa = a_coords[idx]
-            run = _longest_occupied_metric_segment(
-                aa,
-                origin=a_min_all,
-                bin_size=a_bin_size_m,
-                gap_allow_bins=a_gap_allow_bins,
-            )
-            try:
-                a0_span, a1_span = np.percentile(aa, [p_low, p_high])
-            except Exception:
-                a0_span, a1_span = float(np.min(aa)), float(np.max(aa))
-            span_length = float(max(0.0, float(a1_span) - float(a0_span)))
-            if run is not None:
-                run_length = float(run.get("length", 0.0))
-                occ_density = float(run.get("occupancy_density", 0.0))
-                point_count_in_run = int(run.get("point_count_in_run", 0))
-                rec.update({
-                    "length_m": float(run_length),
-                    "run_length_m": float(run_length),
-                    "span_length_m": float(span_length),
-                    "a_min_m": float(run.get("value_min")),
-                    "a_max_m": float(run.get("value_max")),
-                    "a_raw_min_m": float(np.min(aa)),
-                    "a_raw_max_m": float(np.max(aa)),
-                    "a_span_min_m": float(a0_span),
-                    "a_span_max_m": float(a1_span),
-                    "occupied_bin_count": int(run.get("occupied_bin_count", 0)),
-                    "span_bin_count": int(run.get("span_bin_count", 0)),
-                    "occupancy_density": float(occ_density),
-                    "point_count_in_run": int(point_count_in_run),
-                    "run_point_ratio": float(point_count_in_run / max(count, 1)),
-                })
-                lengths[b] = run_length
-                density_ok[b] = occ_density >= float(min_occupancy_density)
-                count_ok[b] = count >= int(min_points_density_guard)
-            else:
-                rec.update({
-                    "span_length_m": float(span_length),
-                    "a_span_min_m": float(a0_span),
-                    "a_span_max_m": float(a1_span),
-                })
-        records.append(rec)
-
-    positive = lengths[lengths > 0.0]
-    if positive.size < int(min_positive_bins):
-        info.update({"reason": "too few positive length bins", "n_bins": int(n_bins), "positive_bins": int(positive.size)})
-        return (mask_before, depth_before, info) if return_info else (mask_before, depth_before)
-
-    max_length = float(np.max(positive))
-    threshold = float(max_length * float(length_ratio))
-    candidate_good_bins = set()
-    for rec in records:
-        b = int(rec["b_bin"])
-        by_length = bool(float(rec.get("length_m", 0.0)) >= threshold)
-        by_density = bool(density_ok[b])
-        by_count = bool(count_ok[b])
-        rec["is_good_by_length"] = by_length
-        rec["is_good_by_density"] = by_density
-        rec["is_good_by_count"] = by_count
-        if by_length and by_density and by_count:
-            candidate_good_bins.add(b)
-
-    if int(bridge_gap_bins) > 0 and candidate_good_bins:
-        all_good = sorted(candidate_good_bins)
-        for left, right in zip(all_good[:-1], all_good[1:]):
-            gap = int(right - left - 1)
-            if 0 < gap <= int(bridge_gap_bins):
-                for b in range(left + 1, right):
-                    candidate_good_bins.add(int(b))
-
-    if not candidate_good_bins:
-        info.update({
-            "reason": "no bins above metric continuous-run threshold",
-            "max_length_m": float(max_length),
-            "length_threshold_m": float(threshold),
-        })
-        return (mask_before, depth_before, info) if return_info else (mask_before, depth_before)
-
-    candidate_bad_bins = set(int(b) for b in range(n_bins) if int(b) not in candidate_good_bins)
-    one_sided_info = {
-        "used": False,
-        "reason": "not evaluated",
-        "candidate_good_bins_before_one_sided": [int(v) for v in sorted(candidate_good_bins)],
-        "candidate_bad_bins_before_one_sided": [int(v) for v in sorted(candidate_bad_bins)],
-    }
-
-    if bool(one_sided_from_previous):
-        prev_side_sign_t, prev_side_log = _extract_previous_removed_side_sign_for_plane_a95(previous_side_info)
-        one_sided_info["previous_side_info"] = prev_side_log
-
-        if prev_side_sign_t is None:
-            one_sided_info.update({"used": False, "reason": "previous removed side is unknown"})
-            if bool(skip_if_previous_side_unknown):
-                info.update({
-                    "used": False,
-                    "reason": "skipped post-RANSAC a95 because previous removed side is unknown",
-                    "one_sided_previous_side_filter": one_sided_info,
-                    "plane_model": [float(v) for v in np.asarray(plane_model, dtype=np.float64).reshape(4)],
-                    "plane_normal": [float(v) for v in plane_normal],
-                    "plane_d_norm": float(plane_d_norm),
-                    "a_axis": [float(v) for v in a_axis],
-                    "b_axis": [float(v) for v in b_axis],
-                    "center3d_m": [float(v) for v in center3d],
-                    "a_min_m": float(np.min(a_coords)),
-                    "a_max_m": float(np.max(a_coords)),
-                    "b_min_m": float(b_min),
-                    "b_max_m": float(b_max),
-                    "n_bins": int(n_bins),
-                    "max_length_m": float(max_length),
-                    "length_threshold_m": float(threshold),
-                    "candidate_good_bins_before_one_sided": [int(v) for v in sorted(candidate_good_bins)],
-                    "good_bins": [int(v) for v in sorted(candidate_good_bins)],
-                    "valid_count_after": int(valid_before_count),
-                    "valid_keep_ratio": 1.0,
-                    "removed_count": 0,
-                    "removed_ratio": 0.0,
-                    "column_records": records,
-                })
-                return (mask_before, depth_before, info) if return_info else (mask_before, depth_before)
-            keep_point = np.asarray([int(b) in candidate_good_bins for b in b_bins], dtype=bool)
-            one_sided_info["fallback_old_behavior"] = True
-        else:
-            image_t_to_b_sign, mapping_info = _map_image_t_side_to_plane_b_side(
-                refine_info=refine_info,
-                mask01=mask_before,
-                intr=intr,
-                plane_model=plane_model,
-                b_axis=b_axis,
-            )
-            one_sided_info["image_t_to_plane_b_mapping"] = mapping_info
-            if image_t_to_b_sign is None:
-                image_t_to_b_sign = +1
-                one_sided_info["mapping_fallback_used"] = True
-            else:
-                one_sided_info["mapping_fallback_used"] = False
-
-            target_b_sign = int(prev_side_sign_t) * int(image_t_to_b_sign)
-            b_bin_centers = np.asarray([float(b_min + (b + 0.5) * b_bin_size_m) for b in range(n_bins)], dtype=np.float64)
-            b_reference = float(np.median(b_coords))
-            if target_b_sign < 0:
-                target_side_bins = set(int(b) for b in range(n_bins) if float(b_bin_centers[b]) < b_reference)
-                target_side_name = "negative_b"
-            else:
-                target_side_bins = set(int(b) for b in range(n_bins) if float(b_bin_centers[b]) > b_reference)
-                target_side_name = "positive_b"
-
-            near_threshold_bins = set()
-            for rec in records:
-                b = int(rec["b_bin"])
-                if float(rec.get("length_m", 0.0)) >= threshold * float(protect_near_threshold_ratio):
-                    near_threshold_bins.add(b)
-                    rec["is_near_threshold_protected"] = True
-
-            delete_bins = (candidate_bad_bins & target_side_bins) - near_threshold_bins
-            keep_point = np.asarray([int(b) not in delete_bins for b in b_bins], dtype=bool)
-            final_selected_bins = set(np.unique(b_bins[keep_point]).astype(int).tolist())
-            one_sided_info.update({
-                "used": True,
-                "reason": "ok",
-                "previous_removed_side_sign_t": int(prev_side_sign_t),
-                "image_t_positive_to_plane_b_sign": int(image_t_to_b_sign),
-                "target_b_sign": int(target_b_sign),
-                "target_side_name": target_side_name,
-                "b_reference_m": float(b_reference),
-                "target_side_bins": [int(v) for v in sorted(target_side_bins)],
-                "near_threshold_protected_bins": [int(v) for v in sorted(near_threshold_bins)],
-                "delete_bins": [int(v) for v in sorted(delete_bins)],
-                "final_selected_bins_after_one_sided": [int(v) for v in sorted(final_selected_bins)],
-            })
-    else:
-        keep_point = np.asarray([int(b) in candidate_good_bins for b in b_bins], dtype=bool)
-        one_sided_info.update({"used": False, "reason": "one_sided_from_previous is False; old behavior"})
-
-    mask_after = np.zeros((H, W), dtype=np.uint8)
-    if np.any(keep_point):
-        uv_keep = uv_all[keep_point]
-        u = uv_keep[:, 0]
-        v = uv_keep[:, 1]
-        valid_uv = (u >= 0) & (u < W) & (v >= 0) & (v < H)
-        mask_after[v[valid_uv], u[valid_uv]] = 1
-
-    mask_after, component_info = _filter_small_components(mask_after, min_area_ratio=float(small_component_area_ratio))
-    depth_after = depth_before.copy()
-    depth_after[mask_after == 0] = 0
-
-    valid_after_count = int(np.count_nonzero((mask_after > 0) & (depth_after > 0)))
-    valid_keep_ratio = float(valid_after_count / max(valid_before_count, 1))
-    removed_count = int(valid_before_count - valid_after_count)
-    removed_ratio = float(removed_count / max(valid_before_count, 1))
-
-    selected_bins = set(np.unique(b_bins[keep_point]).astype(int).tolist())
-    delete_bins_for_log = set(one_sided_info.get("delete_bins", [])) if isinstance(one_sided_info, dict) else set()
-    for rec in records:
-        b = int(rec["b_bin"])
-        rec["is_good"] = bool(b in candidate_good_bins)
-        rec["is_selected"] = bool(b in selected_bins)
-        rec["is_deleted_by_one_sided_previous_side"] = bool(b in delete_bins_for_log)
-
-    info.update({
-        "used": True,
-        "reason": "ok",
-        "plane_model": [float(v) for v in np.asarray(plane_model, dtype=np.float64).reshape(4)],
-        "plane_normal": [float(v) for v in plane_normal],
-        "plane_d_norm": float(plane_d_norm),
-        "a_axis": [float(v) for v in a_axis],
-        "b_axis": [float(v) for v in b_axis],
-        "center3d_m": [float(v) for v in center3d],
-        "a_min_m": float(np.min(a_coords)),
-        "a_max_m": float(np.max(a_coords)),
-        "b_min_m": float(b_min),
-        "b_max_m": float(b_max),
-        "n_bins": int(n_bins),
-        "core_count_reference": float(core_count_ref),
-        "min_points_density_guard": int(min_points_density_guard),
-        "max_length_m": float(max_length),
-        "length_threshold_m": float(threshold),
-        "candidate_good_bins_before_one_sided": [int(v) for v in sorted(candidate_good_bins)],
-        "good_bins": [int(v) for v in sorted(selected_bins)],
-        "one_sided_previous_side_filter": one_sided_info,
-        "valid_count_after": int(valid_after_count),
-        "valid_keep_ratio": float(valid_keep_ratio),
-        "removed_count": int(removed_count),
-        "removed_ratio": float(removed_ratio),
-        "component_filter": component_info,
-        "column_records": records,
-    })
-
-    if valid_keep_ratio < float(min_valid_keep_ratio) or removed_ratio > float(max_removed_ratio):
-        info.update({
-            "used": False,
-            "guard_reverted": True,
-            "reason": f"guard reverted: valid_keep_ratio={valid_keep_ratio:.3f}, removed_ratio={removed_ratio:.3f}",
-            "candidate_valid_count_after": int(valid_after_count),
-            "candidate_valid_keep_ratio": float(valid_keep_ratio),
-            "candidate_removed_ratio": float(removed_ratio),
-            "valid_count_after": int(valid_before_count),
-            "valid_keep_ratio": 1.0,
-            "removed_count": 0,
-            "removed_ratio": 0.0,
-        })
-        mask_after = mask_before
-        depth_after = depth_before
-        keep_point = np.ones((pts_all.shape[0],), dtype=bool)
-
-    if shot_dir is not None and color_np is not None:
-        try:
-            _save_post_ransac_plane_a95_debug(
-                shot_dir=Path(shot_dir),
-                color_np=color_np,
-                mask_before=mask_before,
-                mask_after=mask_after,
-                depth_before=depth_before,
-                depth_after=depth_after,
-                points_before=pts_all,
-                uv_before=uv_all,
-                keep_point_mask=keep_point,
-                info=info,
-                stem=stem,
-            )
-        except Exception as e:
-            info["debug_save_error"] = str(e)
-            traceback.print_exc()
-
-    return (mask_after, depth_after, info) if return_info else (mask_after, depth_after)
-
-
-def _make_ocr_extended_protection_for_uv_points(
-    uv: np.ndarray,
-    refine_info: dict | None,
-    mask01: np.ndarray,
-    *,
-    margin_px: float = 2.0,
-    min_width_px: float = 12.0,
-):
-    """
-    RANSAC平面フィルタ用の安全保護帯を作る。
-
-    選択OCR polygonのnormal方向幅を、背表紙方向axisへ延長した帯として扱い、
-    その帯に入るuv点をRANSAC外れ値削除から救済する。
-    """
-    info = {
-        "used": False,
-        "reason": "not started",
-        "margin_px": float(margin_px),
-        "min_width_px": float(min_width_px),
-    }
-    uv = np.asarray(uv, dtype=np.float64).reshape(-1, 2)
-    protect = np.zeros((uv.shape[0],), dtype=bool)
-    if uv.shape[0] == 0:
-        info["reason"] = "empty uv"
-        return protect, info
-
-    rinfo = refine_info if isinstance(refine_info, dict) else {}
-    axis_img, center_img, axis_info = _extract_image_axis_center_for_plane_column_prune(rinfo, mask01)
-    info["image_axis_info"] = axis_info
-    if axis_img is None or center_img is None:
-        info["reason"] = "image axis or center unavailable"
-        return protect, info
-
-    axis_img = np.asarray(axis_img, dtype=np.float64).reshape(2)
-    axis_norm = float(np.linalg.norm(axis_img))
-    if axis_norm < 1e-9:
-        info["reason"] = "invalid axis"
-        return protect, info
-    axis_img = axis_img / axis_norm
-    normal_img = np.asarray([-axis_img[1], axis_img[0]], dtype=np.float64)
-    center_img = np.asarray(center_img, dtype=np.float64).reshape(2)
-
-    selected = rinfo.get("selected_ocr_polygon") if isinstance(rinfo, dict) else None
-    selected_poly = None
-    if isinstance(selected, dict):
-        selected_poly = _poly_from_any(selected.get("poly"))
-
-    if selected_poly is None:
-        info["reason"] = "selected OCR polygon unavailable"
-        return protect, info
-
-    poly_pts = np.asarray(selected_poly, dtype=np.float64).reshape(-1, 2)
-    if poly_pts.shape[0] < 4:
-        info["reason"] = "invalid selected OCR polygon"
-        return protect, info
-
-    poly_t = (poly_pts - center_img) @ normal_img
-    t0 = float(np.min(poly_t) - float(margin_px))
-    t1 = float(np.max(poly_t) + float(margin_px))
-    width = float(t1 - t0)
-
-    # OCR polygonが極端に細い/不安定な場合も、最低幅だけ確保する。
-    if width < float(min_width_px):
-        mid = 0.5 * (t0 + t1)
-        half = 0.5 * float(min_width_px)
-        t0 = mid - half
-        t1 = mid + half
-        width = float(t1 - t0)
-
-    t_uv = (uv - center_img.reshape(1, 2)) @ normal_img
-    protect = (t_uv >= t0) & (t_uv <= t1)
-
-    info.update({
-        "used": bool(np.count_nonzero(protect) > 0),
-        "reason": "ok" if np.count_nonzero(protect) > 0 else "no uv points in OCR extended band",
-        "axis_image_xy": [float(axis_img[0]), float(axis_img[1])],
-        "normal_image_xy": [float(normal_img[0]), float(normal_img[1])],
-        "center_image_uv": [float(center_img[0]), float(center_img[1])],
-        "selected_ocr_text": selected.get("text") if isinstance(selected, dict) else None,
-        "selected_ocr_transform_mode": selected.get("transform_mode") if isinstance(selected, dict) else None,
-        "selected_ocr_poly": poly_pts.astype(float).tolist(),
-        "protection_t_min_px": float(t0),
-        "protection_t_max_px": float(t1),
-        "protection_width_px": float(width),
-        "protected_point_count": int(np.count_nonzero(protect)),
-        "total_point_count": int(uv.shape[0]),
-    })
-    return protect, info
-
-
-def save_final_png_and_reconstruction_bundle(
-    shot_dir: Path,
-    color_np: np.ndarray,
-    mask01: np.ndarray,
-    depth_masked: np.ndarray,
-    intr,
-    depth_scale: float,
-    stem: str,
-):
-    """
-    calculate_yaw直前の最終mask/depthをfinal.pngとして保存し，
-    3D復元に必要なRGB, mask, depth, intrinsics, xyz, uv, rgbをnpz/plyで保存する。
-    """
-    shot_dir = Path(shot_dir)
-    shot_dir.mkdir(parents=True, exist_ok=True)
-    color_np = np.asarray(color_np)
-    mask01 = (np.asarray(mask01) > 0).astype(np.uint8)
-    depth_masked = np.asarray(depth_masked).copy()
-    valid = ((mask01 > 0) & (depth_masked > 0)).astype(np.uint8)
-
-    overlay = color_np.copy()
-    overlay[valid == 1] = (0, 255, 0)
-    blended = cv2.addWeighted(color_np, 0.65, overlay, 0.35, 0)
-    contours, _ = cv2.findContours(valid, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if contours:
-        cv2.drawContours(blended, contours, -1, (0, 255, 255), 2, cv2.LINE_AA)
-
-    cv2.imwrite(str(shot_dir / "final.png"), blended)
-    cv2.imwrite(str(shot_dir / "final_mask.png"), valid * 255)
-    cv2.imwrite(str(shot_dir / "final_rgb.png"), color_np)
-    np.save(shot_dir / "final_depth_masked.npy", depth_masked)
-
-    pts, uv = _mask_depth_to_points_uv_for_plane_filter(valid, depth_masked, intr, depth_scale)
-    h, w = color_np.shape[:2]
-    colors_rgb = np.full((pts.shape[0], 3), 180, dtype=np.uint8)
-    if uv.shape[0] > 0:
-        valid_uv = (uv[:, 0] >= 0) & (uv[:, 0] < w) & (uv[:, 1] >= 0) & (uv[:, 1] < h)
-        colors_rgb[valid_uv] = color_np[uv[valid_uv, 1], uv[valid_uv, 0], :][:, ::-1].astype(np.uint8)
-
-    np.save(shot_dir / "final_points_xyz_m.npy", pts)
-    np.save(shot_dir / "final_points_uv.npy", uv)
-    np.save(shot_dir / "final_points_rgb.npy", colors_rgb)
-    save_colored_ply_ascii(shot_dir / "final_pointcloud_rgb.ply", pts, colors_rgb)
-
-    intr_arr = np.asarray([
-        float(intr.fx), float(intr.fy), float(intr.ppx), float(intr.ppy),
-        float(getattr(intr, "width", w)), float(getattr(intr, "height", h)), float(depth_scale)
-    ], dtype=np.float64)
-    np.savez_compressed(
-        shot_dir / "final_reconstruction_bundle.npz",
-        rgb_bgr=color_np,
-        mask_valid=valid.astype(np.uint8),
-        depth_masked_z16=depth_masked,
-        points_xyz_m=pts,
-        points_uv=uv,
-        colors_rgb=colors_rgb,
-        intrinsics=intr_arr,
-        intr_fx=float(intr.fx),
-        intr_fy=float(intr.fy),
-        intr_ppx=float(intr.ppx),
-        intr_ppy=float(intr.ppy),
-        intr_width=int(getattr(intr, "width", w)),
-        intr_height=int(getattr(intr, "height", h)),
-        depth_scale=float(depth_scale),
-    )
-
-    log = {
-        "stem": str(stem),
-        "valid_pixel_count": int(np.count_nonzero(valid)),
-        "point_count": int(pts.shape[0]),
-        "files": {
-            "final_png": str(shot_dir / "final.png"),
-            "final_mask_png": str(shot_dir / "final_mask.png"),
-            "final_rgb_png": str(shot_dir / "final_rgb.png"),
-            "final_depth_masked_npy": str(shot_dir / "final_depth_masked.npy"),
-            "final_points_xyz_m_npy": str(shot_dir / "final_points_xyz_m.npy"),
-            "final_points_uv_npy": str(shot_dir / "final_points_uv.npy"),
-            "final_points_rgb_npy": str(shot_dir / "final_points_rgb.npy"),
-            "final_pointcloud_rgb_ply": str(shot_dir / "final_pointcloud_rgb.ply"),
-            "final_reconstruction_bundle_npz": str(shot_dir / "final_reconstruction_bundle.npz"),
-        },
-        "intrinsics": {
-            "fx": float(intr.fx),
-            "fy": float(intr.fy),
-            "ppx": float(intr.ppx),
-            "ppy": float(intr.ppy),
-            "width": int(getattr(intr, "width", w)),
-            "height": int(getattr(intr, "height", h)),
-            "depth_scale": float(depth_scale),
-        },
-    }
-    save_json(shot_dir / f"{stem}_final_reconstruction_log.json", log)
-    print(f"✔ Saved final.png and reconstruction bundle: {shot_dir}")
-    return log
-
-def save_ransac_spine_plane_debug(
-    shot_dir: Path,
-    color_np: np.ndarray,
-    mask_before: np.ndarray,
-    mask_after: np.ndarray,
-    depth_before: np.ndarray,
-    depth_after: np.ndarray,
-    info: dict,
-    stem: str,
-):
-    """RANSAC平面フィルタ前後の2Dデバッグ画像を保存する．"""
-    debug_dir = Path(shot_dir) / "debug_ransac_spine_plane"
-    debug_dir.mkdir(parents=True, exist_ok=True)
-    mask_before = (np.asarray(mask_before) > 0).astype(np.uint8)
-    mask_after = (np.asarray(mask_after) > 0).astype(np.uint8)
-    valid_before = ((mask_before > 0) & (np.asarray(depth_before) > 0)).astype(np.uint8)
-    valid_after = ((mask_after > 0) & (np.asarray(depth_after) > 0)).astype(np.uint8)
-    removed = ((valid_before == 1) & (valid_after == 0)).astype(np.uint8)
-    kept = ((valid_before == 1) & (valid_after == 1)).astype(np.uint8)
-    cv2.imwrite(str(debug_dir / f"{stem}_valid_before.png"), valid_before * 255)
-    cv2.imwrite(str(debug_dir / f"{stem}_valid_after.png"), valid_after * 255)
-    cv2.imwrite(str(debug_dir / f"{stem}_removed.png"), removed * 255)
-    overlay = color_np.copy()
-    overlay[kept == 1] = (0, 255, 0)
-    overlay[removed == 1] = (255, 0, 0)  # BGR blue
-    blended = cv2.addWeighted(color_np, 0.65, overlay, 0.35, 0)
-    cv2.imwrite(str(debug_dir / f"{stem}_overlay_kept_removed.png"), blended)
-    save_json(debug_dir / f"{stem}_log.json", info)
-
-
-def refine_mask_by_ransac_spine_plane_after_depth(
-    mask01: np.ndarray,
-    depth_masked: np.ndarray,
-    intr,
-    depth_scale: float,
-    refine_info: dict | None,
-    image_shape: tuple[int, int],
-    *,
-    shot_dir: str | Path | None = None,
-    color_np: np.ndarray | None = None,
-    stem: str = "ransac_spine_plane",
-    distance_threshold_m: float = 0.008,
-    ransac_n: int = 3,
-    num_iterations: int = 1200,
-    min_total_points: int = 120,
-    min_reference_points: int = 80,
-    min_reference_inlier_ratio: float = 0.45,
-    min_keep_ratio: float = 0.45,
-    max_removed_ratio: float = 0.25,
-    max_removed_ratio_after_column_refine: float = 0.20,
-    max_distance_p90_over_threshold: float = 1.80,
-    min_reference_point_ratio: float = 0.03,
-    protect_ocr_extended_band: bool = True,
-    ocr_extended_protection_margin_px: float = 2.0,
-    small_component_area_ratio: float = 0.0003,
-    prefer_ocr_reference: bool = True,
-    allow_all_points_fallback: bool = True,
-    return_info: bool = False,
-):
-    """
-    最終マスク・Depthに対して，RANSAC平面推定により背表紙平面だけを残す．
-    戻り値のinfo["plane_model"]を後段のRANSAC平面内95%列長フィルタで使う．
-    """
-    H, W = int(image_shape[0]), int(image_shape[1])
-    mask_before = (np.asarray(mask01) > 0).astype(np.uint8)
-    depth_before = np.asarray(depth_masked).copy()
-    points_all, uv_all = _mask_depth_to_points_uv_for_plane_filter(mask_before, depth_before, intr, depth_scale)
-    valid_count_before = int(points_all.shape[0])
-    info = {
-        "used": False,
-        "reason": "",
-        "algorithm": "ransac_spine_plane_after_depth",
-        "distance_threshold_m": float(distance_threshold_m),
-        "ransac_n": int(ransac_n),
-        "num_iterations": int(num_iterations),
-        "min_total_points": int(min_total_points),
-        "min_reference_points": int(min_reference_points),
-        "min_reference_inlier_ratio": float(min_reference_inlier_ratio),
-        "min_keep_ratio": float(min_keep_ratio),
-        "max_removed_ratio": float(max_removed_ratio),
-        "max_removed_ratio_after_column_refine": float(max_removed_ratio_after_column_refine),
-        "max_distance_p90_over_threshold": float(max_distance_p90_over_threshold),
-        "min_reference_point_ratio": float(min_reference_point_ratio),
-        "protect_ocr_extended_band": bool(protect_ocr_extended_band),
-        "ocr_extended_protection_margin_px": float(ocr_extended_protection_margin_px),
-        "valid_count_before": int(valid_count_before),
-    }
-    if valid_count_before < int(min_total_points):
-        info["reason"] = "too few total points"
-        return (mask_before, depth_before, info) if return_info else (mask_before, depth_before)
-
-    plane_model = None
-    plane_source = None
-    fit_info = None
-
-    if bool(prefer_ocr_reference):
-        try:
-            reference_mask, reference_info = _make_depth_reference_mask_from_ocr_info(
-                refine_info=refine_info,
-                image_shape=image_shape,
-                selected_mask01=mask_before,
-                min_intersection_px=30,
-            )
-        except Exception as e:
-            reference_mask, reference_info = None, {"used": False, "reason": str(e)}
-        info["reference_mask_info"] = reference_info
-        if reference_mask is not None:
-            ref_points, _ = _mask_depth_to_points_uv_for_plane_filter(reference_mask, depth_before, intr, depth_scale)
-            info["reference_point_count"] = int(ref_points.shape[0])
-            if ref_points.shape[0] >= int(min_reference_points):
-                ref_plane, ref_inliers, ref_fit_info = _fit_plane_ransac_open3d_for_spine(
-                    ref_points,
-                    distance_threshold_m=float(distance_threshold_m),
-                    ransac_n=int(ransac_n),
-                    num_iterations=int(num_iterations),
-                )
-                info["reference_fit"] = ref_fit_info
-                if ref_fit_info.get("used", False) and float(ref_fit_info.get("inlier_ratio", 0.0)) >= float(min_reference_inlier_ratio):
-                    plane_model = ref_plane
-                    plane_source = "ocr_reference_plane"
-                    fit_info = ref_fit_info
-
-    if plane_model is None and bool(allow_all_points_fallback):
-        all_plane, all_inliers, all_fit_info = _fit_plane_ransac_open3d_for_spine(
-            points_all,
-            distance_threshold_m=float(distance_threshold_m),
-            ransac_n=int(ransac_n),
-            num_iterations=int(num_iterations),
-        )
-        info["all_points_fit"] = all_fit_info
-        if all_fit_info.get("used", False):
-            plane_model = all_plane
-            plane_source = "all_points_largest_plane"
-            fit_info = all_fit_info
-
-    if plane_model is None:
-        info["reason"] = "RANSAC failed"
-        return (mask_before, depth_before, info) if return_info else (mask_before, depth_before)
-
-    distances = _point_plane_distance_for_spine(points_all, plane_model)
-    keep_points_by_ransac = distances <= float(distance_threshold_m)
-
-    ocr_protect_points = np.zeros_like(keep_points_by_ransac, dtype=bool)
-    ocr_protect_info = {"used": False, "reason": "disabled"}
-    if bool(protect_ocr_extended_band):
-        try:
-            ocr_protect_points, ocr_protect_info = _make_ocr_extended_protection_for_uv_points(
-                uv_all,
-                refine_info,
-                mask_before,
-                margin_px=float(ocr_extended_protection_margin_px),
-            )
-        except Exception as e:
-            ocr_protect_info = {"used": False, "reason": f"error: {e}"}
-            ocr_protect_points = np.zeros_like(keep_points_by_ransac, dtype=bool)
-
-    keep_points = keep_points_by_ransac | ocr_protect_points
-    rescued_by_ocr_protection = int(np.count_nonzero((~keep_points_by_ransac) & ocr_protect_points))
-    keep_ratio_before_ocr_protection = float(np.count_nonzero(keep_points_by_ransac) / max(valid_count_before, 1))
-    removed_ratio_before_ocr_protection = float(1.0 - keep_ratio_before_ocr_protection)
-
-    mask_after = np.zeros((H, W), dtype=np.uint8)
-    if np.any(keep_points):
-        uv_keep = uv_all[keep_points]
-        u = uv_keep[:, 0]
-        v = uv_keep[:, 1]
-        valid_uv = (u >= 0) & (u < W) & (v >= 0) & (v < H)
-        mask_after[v[valid_uv], u[valid_uv]] = 1
-
-    mask_after, component_info = _filter_small_components(mask_after, min_area_ratio=float(small_component_area_ratio))
-    depth_after = depth_before.copy()
-    depth_after[mask_after == 0] = 0
-    valid_count_after = int(np.count_nonzero((mask_after > 0) & (depth_after > 0)))
-    keep_ratio = float(valid_count_after / max(valid_count_before, 1))
-    removed_count = int(valid_count_before - valid_count_after)
-    info.update({
-        "used": True,
-        "reason": "ok",
-        "plane_source": str(plane_source),
-        "plane_model": [float(v) for v in np.asarray(plane_model, dtype=np.float64).reshape(4)],
-        "fit_info": fit_info,
-        "valid_count_after": int(valid_count_after),
-        "removed_count": int(removed_count),
-        "keep_ratio": float(keep_ratio),
-        "removed_ratio": float(removed_count / max(valid_count_before, 1)),
-        "keep_ratio_before_ocr_protection": float(keep_ratio_before_ocr_protection),
-        "removed_ratio_before_ocr_protection": float(removed_ratio_before_ocr_protection),
-        "ocr_extended_protection": ocr_protect_info,
-        "rescued_by_ocr_extended_protection_count": int(rescued_by_ocr_protection),
-        "distance_m_min": float(np.min(distances)) if distances.size else None,
-        "distance_m_median": float(np.median(distances)) if distances.size else None,
-        "distance_m_p90": float(np.percentile(distances, 90)) if distances.size else None,
-        "distance_m_p95": float(np.percentile(distances, 95)) if distances.size else None,
-        "distance_m_max": float(np.max(distances)) if distances.size else None,
-        "component_filter": component_info,
-    })
-
-    # ===== 安全guard =====
-    # RANSACは失敗時の破壊力が大きいため、keep_ratioだけでなく、削除率・距離統計・参照点の小ささも見る。
-    distance_p90 = float(np.percentile(distances, 90)) if distances.size else None
-    removed_ratio_after_protection = float(removed_count / max(valid_count_before, 1))
-    reference_point_ratio = None
-    try:
-        reference_point_ratio = float(info.get("reference_point_count", 0) / max(valid_count_before, 1))
-    except Exception:
-        reference_point_ratio = None
-
-    ransac_guard_reasons = []
-    if keep_ratio < float(min_keep_ratio):
-        ransac_guard_reasons.append(f"keep_ratio={keep_ratio:.3f} < min_keep_ratio={float(min_keep_ratio):.3f}")
-    if removed_ratio_after_protection > float(max_removed_ratio):
-        ransac_guard_reasons.append(f"removed_ratio={removed_ratio_after_protection:.3f} > max_removed_ratio={float(max_removed_ratio):.3f}")
-    if distance_p90 is not None and distance_p90 > float(distance_threshold_m) * float(max_distance_p90_over_threshold):
-        ransac_guard_reasons.append(
-            f"distance_p90={distance_p90:.4f} > threshold*{float(max_distance_p90_over_threshold):.2f}"
-        )
-    if reference_point_ratio is not None and reference_point_ratio < float(min_reference_point_ratio):
-        # 参照点が少ないだけで必ず失敗とは限らないが、削除率も大きい場合は危険。
-        if removed_ratio_after_protection > 0.15:
-            ransac_guard_reasons.append(
-                f"reference_point_ratio={reference_point_ratio:.4f} < {float(min_reference_point_ratio):.4f} and removed_ratio is large"
-            )
-
-    info["reference_point_ratio"] = None if reference_point_ratio is None else float(reference_point_ratio)
-    info["ransac_guard_reasons"] = ransac_guard_reasons
-
-    if ransac_guard_reasons:
-        info.update({
-            "used": False,
-            "guard_reverted": True,
-            "reason": "dangerous RANSAC reverted: " + "; ".join(ransac_guard_reasons),
-            "candidate_plane_model": [float(v) for v in np.asarray(plane_model, dtype=np.float64).reshape(4)],
-            "candidate_valid_count_after": int(valid_count_after),
-            "candidate_keep_ratio": float(keep_ratio),
-            "candidate_removed_ratio": float(removed_ratio_after_protection),
-            "valid_count_after": int(valid_count_before),
-            "removed_count": 0,
-            "keep_ratio": 1.0,
-            "removed_ratio": 0.0,
-            # 後段で使うと背表紙を削る事故があるため、used=False時のpost-RANSAC a95では採用しない。
-            "plane_model": [float(v) for v in np.asarray(plane_model, dtype=np.float64).reshape(4)],
-        })
-        mask_after = mask_before
-        depth_after = depth_before
-
-    if shot_dir is not None and color_np is not None:
-        try:
-            save_ransac_spine_plane_debug(
-                shot_dir=Path(shot_dir),
-                color_np=color_np,
-                mask_before=mask_before,
-                mask_after=mask_after,
-                depth_before=depth_before,
-                depth_after=depth_after,
-                info=info,
-                stem=stem,
-            )
-        except Exception as e:
-            info["debug_save_error"] = str(e)
-            traceback.print_exc()
-
-    return (mask_after, depth_after, info) if return_info else (mask_after, depth_after)
-
-def _project_points_to_pixels(pts_f: np.ndarray, intr) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """
-    カメラ座標点群 (x,y,z) を RGB 画像座標 (u,v) に投影する．
-    戻り値: u, v, valid_z
-    """
-    pts = np.asarray(pts_f, dtype=np.float64).reshape(-1, 3)
-    if pts.size == 0:
-        return np.empty((0,), dtype=np.int32), np.empty((0,), dtype=np.int32), np.empty((0,), dtype=bool)
-
-    z = pts[:, 2]
-    valid_z = np.isfinite(z) & (z > 1e-9)
-
-    u = np.zeros((pts.shape[0],), dtype=np.int32)
-    v = np.zeros((pts.shape[0],), dtype=np.int32)
-    u[valid_z] = np.round(float(intr.fx) * pts[valid_z, 0] / z[valid_z] + float(intr.ppx)).astype(np.int32)
-    v[valid_z] = np.round(float(intr.fy) * pts[valid_z, 1] / z[valid_z] + float(intr.ppy)).astype(np.int32)
-    return u, v, valid_z
-
-
-def save_colored_ply_ascii(path: str | Path, pts_f: np.ndarray, rgb_colors: np.ndarray) -> None:
-    """
-    XYZRGB付きPLYをASCII形式で保存する．
-    rgb_colors は (N,3) RGB, uint8想定．
-    """
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    pts = np.asarray(pts_f, dtype=np.float64).reshape(-1, 3)
-    colors = np.asarray(rgb_colors).reshape(-1, 3)
-    if colors.shape[0] != pts.shape[0]:
-        raise ValueError(f"colors length mismatch: pts={pts.shape[0]}, colors={colors.shape[0]}")
-    colors = np.clip(colors, 0, 255).astype(np.uint8)
-
-    with path.open('w', encoding='utf-8') as f:
-        f.write('ply\n')
-        f.write('format ascii 1.0\n')
-        f.write(f'element vertex {pts.shape[0]}\n')
-        f.write('property float x\n')
-        f.write('property float y\n')
-        f.write('property float z\n')
-        f.write('property uchar red\n')
-        f.write('property uchar green\n')
-        f.write('property uchar blue\n')
-        f.write('end_header\n')
-        for (x, y, z), (r, g, b) in zip(pts, colors):
-            f.write(f'{x:.9f} {y:.9f} {z:.9f} {int(r)} {int(g)} {int(b)}\n')
-
-
-def _safe_stage_name_for_path(name: str, max_len: int = 80) -> str:
-    """ファイル名に使えるASCII中心のstage名へ変換する．"""
-    name = str(name)
-    name = re.sub(r"[^0-9A-Za-z_.-]+", "_", name)
-    name = re.sub(r"_+", "_", name).strip("_")
-    if not name:
-        name = "stage"
-    return name[:int(max_len)]
-
-
-def save_step_by_step_pointcloud_projection_debug(
-    shot_dir: str | Path,
-    color_np: np.ndarray,
-    intr,
-    depth_scale: float,
-    *,
-    stage_id: str,
-    stage_name: str,
-    mask01: np.ndarray | None = None,
-    depth_masked: np.ndarray | None = None,
-    pts_f: np.ndarray | None = None,
-    stem: str = "step",
-    note: str = "",
-    save_ply: bool = False,
-):
-    """
-    各処理段階の点群をRGB画像へ再投影して保存する．
-
-    保存先:
-      shot_dir/debug_step_by_step_pointcloud_rgb/
-
-    入力は2通り:
-      1. mask01 + depth_masked から点群化してRGBへ再投影
-      2. pts_f を直接RGBへ再投影
-
-    主な保存物:
-      - *_projection_overlay.png
-      - *_projection_mask.png
-      - *_rgb_masked_by_projection.png
-      - *_input_valid_mask.png              ※mask/depth指定時
-      - *_input_valid_overlay.png           ※mask/depth指定時
-      - *_pointcloud_rgb.ply                ※save_ply=True
-      - *_log.json
-    """
-    shot_dir = Path(shot_dir)
-    debug_dir = shot_dir / "debug_step_by_step_pointcloud_rgb"
-    debug_dir.mkdir(parents=True, exist_ok=True)
-
-    color_np = np.asarray(color_np)
-    H, W = color_np.shape[:2]
-    sid = _safe_stage_name_for_path(stage_id, max_len=24)
-    sname = _safe_stage_name_for_path(stage_name, max_len=80)
-    prefix = f"{stem}_{sid}_{sname}"
-
-    info = {
-        "stage_id": str(stage_id),
-        "stage_name": str(stage_name),
-        "note": str(note),
-        "debug_dir": str(debug_dir),
-        "source": None,
-        "rgb_shape_hw": [int(H), int(W)],
-        "depth_scale": float(depth_scale),
-        "valid_input_pixel_count": None,
-        "point_count": 0,
-        "projected_point_count_in_image": 0,
-        "projected_unique_pixel_count": 0,
-        "projected_in_image_ratio": 0.0,
-        "files": {},
-    }
-
-    valid_input = None
-    pts = None
-
-    if pts_f is not None:
-        pts = np.asarray(pts_f, dtype=np.float64).reshape(-1, 3)
-        info["source"] = "provided_points"
-    else:
-        if mask01 is None or depth_masked is None:
-            info["source"] = "none"
-            info["reason"] = "mask/depth and pts_f are both unavailable"
-            save_json(debug_dir / f"{prefix}_log.json", info)
-            info["files"]["log_json"] = str(debug_dir / f"{prefix}_log.json")
-            return info
-
-        mask01_u8 = (np.asarray(mask01) > 0).astype(np.uint8)
-        depth_arr = np.asarray(depth_masked)
-        valid_input = ((mask01_u8 > 0) & (depth_arr > 0)).astype(np.uint8)
-        info["source"] = "mask_depth_to_points"
-        info["valid_input_pixel_count"] = int(np.count_nonzero(valid_input))
-
-        input_mask_path = debug_dir / f"{prefix}_input_valid_mask.png"
-        cv2.imwrite(str(input_mask_path), valid_input * 255)
-        info["files"]["input_valid_mask"] = str(input_mask_path)
-
-        input_overlay = color_np.copy()
-        input_overlay[valid_input == 1] = (0, 255, 0)
-        input_blend = cv2.addWeighted(color_np, 0.65, input_overlay, 0.35, 0)
-        contours, _ = cv2.findContours(valid_input, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        if contours:
-            cv2.drawContours(input_blend, contours, -1, (0, 255, 255), 2, cv2.LINE_AA)
-        cv2.putText(input_blend, f"{stage_id}: {stage_name}", (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 3, cv2.LINE_AA)
-        cv2.putText(input_blend, f"{stage_id}: {stage_name}", (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 1, cv2.LINE_AA)
-        input_overlay_path = debug_dir / f"{prefix}_input_valid_overlay.png"
-        cv2.imwrite(str(input_overlay_path), input_blend)
-        info["files"]["input_valid_overlay"] = str(input_overlay_path)
-
-        pts, _uv = _mask_depth_to_points_uv_for_plane_filter(mask01_u8, depth_arr, intr, depth_scale)
-
-    pts = np.asarray(pts, dtype=np.float64).reshape(-1, 3)
-    info["point_count"] = int(pts.shape[0])
-
-    if pts.shape[0] <= 0:
-        blank = color_np.copy()
-        cv2.putText(blank, f"{stage_id}: {stage_name} / no points", (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2, cv2.LINE_AA)
-        overlay_path = debug_dir / f"{prefix}_projection_overlay.png"
-        cv2.imwrite(str(overlay_path), blank)
-        info["files"]["projection_overlay"] = str(overlay_path)
-        info["reason"] = "no points"
-        log_path = debug_dir / f"{prefix}_log.json"
-        save_json(log_path, info)
-        info["files"]["log_json"] = str(log_path)
-        return info
-
-    u, v, valid_z = _project_points_to_pixels(pts, intr)
-    in_img = valid_z & (u >= 0) & (u < W) & (v >= 0) & (v < H)
-
-    proj_mask = np.zeros((H, W), dtype=np.uint8)
-    if np.any(in_img):
-        proj_mask[v[in_img], u[in_img]] = 1
-
-    kernel = np.ones((3, 3), np.uint8)
-    proj_vis_mask = cv2.dilate(proj_mask, kernel, iterations=1)
-
-    proj_mask_path = debug_dir / f"{prefix}_projection_mask.png"
-    cv2.imwrite(str(proj_mask_path), proj_mask * 255)
-    info["files"]["projection_mask"] = str(proj_mask_path)
-
-    # 入力マスク由来の有効画素を緑，点群の再投影をシアンで重ねる．
-    overlay = color_np.copy()
-    if valid_input is not None:
-        overlay[valid_input == 1] = (0, 180, 0)
-    overlay[proj_vis_mask == 1] = (255, 255, 0)  # BGR cyan
-    blended = cv2.addWeighted(color_np, 0.62, overlay, 0.38, 0)
-    contours, _ = cv2.findContours(proj_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if contours:
-        cv2.drawContours(blended, contours, -1, (0, 0, 255), 1, cv2.LINE_AA)
-    cv2.putText(blended, f"{stage_id}: {stage_name}", (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 3, cv2.LINE_AA)
-    cv2.putText(blended, f"{stage_id}: {stage_name}", (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 1, cv2.LINE_AA)
-    cv2.putText(blended, f"points={pts.shape[0]}, proj_px={int(np.count_nonzero(proj_mask))}", (20, 67), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (255, 255, 255), 3, cv2.LINE_AA)
-    cv2.putText(blended, f"points={pts.shape[0]}, proj_px={int(np.count_nonzero(proj_mask))}", (20, 67), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (0, 0, 0), 1, cv2.LINE_AA)
-    overlay_path = debug_dir / f"{prefix}_projection_overlay.png"
-    cv2.imwrite(str(overlay_path), blended)
-    info["files"]["projection_overlay"] = str(overlay_path)
-
-    rgb_masked = np.zeros_like(color_np)
-    rgb_masked[proj_vis_mask == 1] = color_np[proj_vis_mask == 1]
-    rgb_masked_path = debug_dir / f"{prefix}_rgb_masked_by_projection.png"
-    cv2.imwrite(str(rgb_masked_path), rgb_masked)
-    info["files"]["rgb_masked_by_projection"] = str(rgb_masked_path)
-
-    if bool(save_ply):
-        colors_rgb = np.full((pts.shape[0], 3), 180, dtype=np.uint8)
-        if np.any(in_img):
-            bgr = color_np[v[in_img], u[in_img], :]
-            colors_rgb[in_img] = bgr[:, ::-1].astype(np.uint8)
-        ply_path = debug_dir / f"{prefix}_pointcloud_rgb.ply"
-        save_colored_ply_ascii(ply_path, pts, colors_rgb)
-        info["files"]["pointcloud_rgb_ply"] = str(ply_path)
-
-    info.update({
-        "projected_point_count_in_image": int(np.count_nonzero(in_img)),
-        "projected_unique_pixel_count": int(np.count_nonzero(proj_mask)),
-        "projected_in_image_ratio": float(np.count_nonzero(in_img) / max(pts.shape[0], 1)),
-    })
-    log_path = debug_dir / f"{prefix}_log.json"
-    save_json(log_path, info)
-    info["files"]["log_json"] = str(log_path)
-    return info
-
-def save_final_pointcloud_rgb_link_debug(
-    shot_dir: Path,
-    color_np: np.ndarray,
-    mask01: np.ndarray,
-    depth_masked: np.ndarray,
-    pts_f: np.ndarray,
-    intr,
-    stem: str,
-):
-    """
-    最終的に取得された点群とRGB画像の対応を保存する．
-
-    保存内容:
-      - final_valid_depth_region_overlay.png
-          最終mask & depth>0 の領域．点群化に使われる入力画素．
-      - final_pointcloud_projection_overlay.png
-          calculate_yaw 後の最終点群 pts_f をRGB画像へ再投影した領域．
-      - final_pointcloud_projection_mask.png
-          再投影された画素マスク．
-      - final_rgb_masked_by_pointcloud.png
-          再投影点群領域だけを残したRGB画像．
-      - final_pointcloud_colored.ply
-          RGB色付き点群．Open3Dなどで点群と色を同時確認できる．
-      - final_pointcloud_rgb_link_log.json
-          対応付け情報．
-    """
-    debug_dir = Path(shot_dir) / "debug_final_pointcloud_rgb"
-    debug_dir.mkdir(parents=True, exist_ok=True)
-
-    color_np = np.asarray(color_np)
-    h, w = color_np.shape[:2]
-    mask01 = (np.asarray(mask01) > 0).astype(np.uint8)
-    depth_masked = np.asarray(depth_masked)
-
-    # 1) 最終フィルタ後，Depthが有効な画素．
-    valid_input = ((mask01 > 0) & (depth_masked > 0)).astype(np.uint8)
-    cv2.imwrite(str(debug_dir / f"{stem}_final_valid_depth_region_mask.png"), valid_input * 255)
-
-    input_overlay = color_np.copy()
-    input_overlay[valid_input == 1] = (0, 255, 0)
-    input_blend = cv2.addWeighted(color_np, 0.65, input_overlay, 0.35, 0)
-    contours, _ = cv2.findContours(valid_input, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if contours:
-        cv2.drawContours(input_blend, contours, -1, (0, 255, 255), 2, cv2.LINE_AA)
-    cv2.imwrite(str(debug_dir / f"{stem}_final_valid_depth_region_overlay.png"), input_blend)
-
-    rgb_masked_input = np.zeros_like(color_np)
-    rgb_masked_input[valid_input == 1] = color_np[valid_input == 1]
-    cv2.imwrite(str(debug_dir / f"{stem}_final_valid_depth_rgb_masked.png"), rgb_masked_input)
-
-    # 2) calculate_yaw等を通った最終点群 pts_f をRGB画像へ投影．
-    pts = np.asarray(pts_f, dtype=np.float64).reshape(-1, 3)
-    u, v, valid_z = _project_points_to_pixels(pts, intr)
-    in_img = valid_z & (u >= 0) & (u < w) & (v >= 0) & (v < h)
-
-    proj_mask = np.zeros((h, w), dtype=np.uint8)
-    if np.any(in_img):
-        proj_mask[v[in_img], u[in_img]] = 1
-
-    # 見やすいように少しだけ膨張した表示用マスクも作る．実データ自体はproj_mask．
-    kernel = np.ones((3, 3), np.uint8)
-    proj_vis_mask = cv2.dilate(proj_mask, kernel, iterations=1)
-
-    cv2.imwrite(str(debug_dir / f"{stem}_final_pointcloud_projection_mask.png"), proj_mask * 255)
-
-    proj_overlay = color_np.copy()
-    proj_overlay[proj_vis_mask == 1] = (255, 255, 0)  # BGR: cyan
-    proj_blend = cv2.addWeighted(color_np, 0.65, proj_overlay, 0.35, 0)
-    contours, _ = cv2.findContours(proj_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if contours:
-        cv2.drawContours(proj_blend, contours, -1, (0, 0, 255), 1, cv2.LINE_AA)
-    cv2.imwrite(str(debug_dir / f"{stem}_final_pointcloud_projection_overlay.png"), proj_blend)
-
-    rgb_masked_proj = np.zeros_like(color_np)
-    rgb_masked_proj[proj_vis_mask == 1] = color_np[proj_vis_mask == 1]
-    cv2.imwrite(str(debug_dir / f"{stem}_final_rgb_masked_by_pointcloud.png"), rgb_masked_proj)
-
-    # 3) 最終点群にRGB色を付与してPLY保存．投影外点は灰色にする．
-    colors_rgb = np.full((pts.shape[0], 3), 180, dtype=np.uint8)
-    if np.any(in_img):
-        bgr = color_np[v[in_img], u[in_img], :]
-        rgb = bgr[:, ::-1]
-        colors_rgb[in_img] = rgb.astype(np.uint8)
-
-    colored_ply_path = debug_dir / f"{stem}_final_pointcloud_colored.ply"
-    save_colored_ply_ascii(colored_ply_path, pts, colors_rgb)
-
-    log = {
-        "rgb_shape_hw": [int(h), int(w)],
-        "valid_input_pixel_count": int(np.count_nonzero(valid_input)),
-        "final_point_count": int(pts.shape[0]),
-        "projected_point_count_in_image": int(np.count_nonzero(in_img)),
-        "projected_unique_pixel_count": int(np.count_nonzero(proj_mask)),
-        "projected_in_image_ratio": float(np.count_nonzero(in_img) / max(pts.shape[0], 1)),
-        "files": {
-            "valid_depth_region_mask": str(debug_dir / f"{stem}_final_valid_depth_region_mask.png"),
-            "valid_depth_region_overlay": str(debug_dir / f"{stem}_final_valid_depth_region_overlay.png"),
-            "valid_depth_rgb_masked": str(debug_dir / f"{stem}_final_valid_depth_rgb_masked.png"),
-            "pointcloud_projection_mask": str(debug_dir / f"{stem}_final_pointcloud_projection_mask.png"),
-            "pointcloud_projection_overlay": str(debug_dir / f"{stem}_final_pointcloud_projection_overlay.png"),
-            "rgb_masked_by_pointcloud": str(debug_dir / f"{stem}_final_rgb_masked_by_pointcloud.png"),
-            "colored_ply": str(colored_ply_path),
-        },
-    }
-    save_json(debug_dir / f"{stem}_final_pointcloud_rgb_link_log.json", log)
-    print(f"✔ Saved final pointcloud/RGB link debug files: {debug_dir}")
-    return log
-
-def _clip_point_to_image(pt: tuple[int, int], w: int, h: int) -> tuple[int, int]:
-    x, y = pt
-    x = max(-10000, min(10000, int(x)))
-    y = max(-10000, min(10000, int(y)))
-    return x, y
-
-
-def _draw_text_safe(img: np.ndarray, text: str, org: tuple[int, int], scale: float = 0.45):
-    """
-    OpenCVで安全にテキストを描画する．日本語は文字化けする可能性があるため，
-    デバッグ用途では番号・score中心に描画する．
-    """
-    x, y = int(org[0]), int(org[1])
-    h, w = img.shape[:2]
-    x = max(0, min(w - 1, x))
-    y = max(12, min(h - 1, y))
-    cv2.putText(
-        img,
-        str(text),
-        (x, y),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        scale,
-        (255, 255, 255),
-        3,
-        cv2.LINE_AA,
-    )
-    cv2.putText(
-        img,
-        str(text),
-        (x, y),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        scale,
-        (0, 0, 0),
-        1,
-        cv2.LINE_AA,
-    )
-
-
-def _draw_polygon_on_image(
-    img: np.ndarray,
-    poly: np.ndarray,
-    color: tuple[int, int, int],
-    thickness: int = 2,
-    fill_alpha: float = 0.0,
-):
-    """
-    BGR画像上にpolygonを描画する．fill_alpha > 0 の場合は半透明塗りも行う．
-    """
-    poly = _poly_from_any(poly)
-    if poly is None:
-        return img
-    pts = np.round(poly).astype(np.int32).reshape(-1, 1, 2)
-    if fill_alpha > 0.0:
-        overlay = img.copy()
-        cv2.fillPoly(overlay, [pts], color)
-        img[:] = cv2.addWeighted(img, 1.0 - float(fill_alpha), overlay, float(fill_alpha), 0)
-    cv2.polylines(img, [pts], isClosed=True, color=color, thickness=thickness, lineType=cv2.LINE_AA)
-    return img
-
-def _crop_polygon_perspective(
-    image_bgr: np.ndarray,
-    poly: np.ndarray,
-    pad_px: int = 6,
-):
-    """
-    OCR polygon周辺を透視変換で切り出す．
-    polygon順序が多少崩れていても minAreaRect で安定化する．
-    """
-    poly = _poly_from_any(poly)
-    if poly is None:
-        return None
-
-    poly = np.asarray(poly, dtype=np.float32).reshape(-1, 2)
-    if poly.shape[0] < 4:
-        return None
-
-    rect = cv2.minAreaRect(poly.astype(np.float32))
-    box = cv2.boxPoints(rect).astype(np.float32)
-
-    w_rect = max(1.0, float(rect[1][0]))
-    h_rect = max(1.0, float(rect[1][1]))
-    out_w = int(round(w_rect))
-    out_h = int(round(h_rect))
-
-    # あまりに小さい場合はスキップ
-    if out_w < 2 or out_h < 2:
-        return None
-
-    # boxPointsの順序を左上，右上，右下，左下に並べ替え
-    s = box.sum(axis=1)
-    diff = np.diff(box, axis=1).reshape(-1)
-    tl = box[np.argmin(s)]
-    br = box[np.argmax(s)]
-    tr = box[np.argmin(diff)]
-    bl = box[np.argmax(diff)]
-    src = np.asarray([tl, tr, br, bl], dtype=np.float32)
-
-    dst = np.asarray(
-        [
-            [pad_px, pad_px],
-            [out_w + pad_px - 1, pad_px],
-            [out_w + pad_px - 1, out_h + pad_px - 1],
-            [pad_px, out_h + pad_px - 1],
-        ],
-        dtype=np.float32,
-    )
-
-    M = cv2.getPerspectiveTransform(src, dst)
-    crop = cv2.warpPerspective(
-        image_bgr,
-        M,
-        (out_w + 2 * pad_px, out_h + 2 * pad_px),
-        flags=cv2.INTER_LINEAR,
-        borderMode=cv2.BORDER_REPLICATE,
-    )
-    return crop
-
-def _polygon_to_mask(poly, image_shape: tuple[int, int]) -> np.ndarray | None:
-    poly = _poly_from_any(poly)
-    if poly is None:
-        return None
-    h, w = int(image_shape[0]), int(image_shape[1])
-    pts = np.asarray(poly, dtype=np.float32).reshape(-1, 2).copy()
-    if pts.shape[0] < 3:
-        return None
-    pts[:, 0] = np.clip(pts[:, 0], 0, w - 1)
-    pts[:, 1] = np.clip(pts[:, 1], 0, h - 1)
-    out = np.zeros((h, w), dtype=np.uint8)
-    cv2.fillPoly(out, [np.round(pts).astype(np.int32).reshape(-1, 1, 2)], 1)
-    return out
-
-def save_ocr_region_debug(
-    shot_dir: Path,
-    color_np: np.ndarray,
-    query: str | None,
-    mask01: np.ndarray,
-    merged: dict,
-    refine_info: dict | None = None,
-    stem: str = "ocr_region",
-):
-    """
-    OCR文字領域そのものを確認するためのデバッグ保存．
-
-    保存内容:
-      - *_ocr_all_polygons_raw.png       : ocr_result.jsonの生polygonをそのまま描画
-      - *_ocr_all_polygons_corrected.png : 回転補正後のpolygonを描画
-      - *_ocr_all_polygons.json          : 各OCR候補のtext, raw_poly, corrected_poly, transform_mode
-      - *_ocr_selected_polygon.png       : 補正に使ったOCR polygon
-      - *_ocr_selected_crop.png          : 補正に使ったOCR領域の切り出し
-      - *_ocr_merged_box.png             : OCR/SAM統合結果のaxis-aligned box
-    """
-    debug_dir = Path(shot_dir) / "debug_ocr_band"
-    debug_dir.mkdir(parents=True, exist_ok=True)
-
-    mask01 = (mask01 > 0).astype(np.uint8)
-    info = refine_info or {}
-    h, w = color_np.shape[:2]
-    image_shape = (h, w)
-    query = "" if query is None else str(query)
-
-    selected = info.get("selected_ocr_polygon") if isinstance(info, dict) else None
-    selected_transform_mode = None
-    if isinstance(selected, dict):
-        selected_transform_mode = selected.get("transform_mode")
-
-    center_for_auto, _ = _extract_merged_box_center(merged, mask01)
-
-    # ===== 1) ocr_result.json の全OCR polygonを描画 =====
-    raw_img = color_np.copy()
-    corrected_img = color_np.copy()
-    candidates_log = []
-    ocr_path = Path(shot_dir) / "ocr_result.json"
-
-    if ocr_path.exists():
-        try:
-            obj = json.loads(ocr_path.read_text(encoding="utf-8"))
-            for i, item in enumerate(_iter_ocr_items(obj)):
-                text = str(item.get("text", ""))
-                raw_poly = _poly_from_any(item.get("bbox"))
-                if raw_poly is None:
-                    continue
-
-                # 生polygonを描画．これがRGBと合わない場合，OCR側の回転座標である可能性が高い．
-                _draw_polygon_on_image(raw_img, raw_poly, (0, 165, 255), thickness=1, fill_alpha=0.03)
-                raw_center, raw_axis, raw_short, raw_long = _polygon_center_and_axis(raw_poly)
-                if raw_center is not None:
-                    _draw_text_safe(raw_img, f"raw{i}", (int(raw_center[0]) + 4, int(raw_center[1]) - 4), scale=0.35)
-
-                # 補正後polygonを描画．selectedと同じtransform_modeが分かる場合はそれを使う．
-                # 分からない場合は，この候補ごとに最もマスク・merged中心に合う変換を選ぶ．
-                mode_scores = []
-                modes_to_try = [selected_transform_mode] if selected_transform_mode in _OCR_POLY_TRANSFORM_MODES else list(_OCR_POLY_TRANSFORM_MODES)
-                for mode in modes_to_try:
-                    poly_corr = _transform_ocr_poly_to_rgb(raw_poly, image_shape, mode)
-                    if poly_corr is None:
-                        continue
-                    c, ax, short_len, long_len = _polygon_center_and_axis(poly_corr)
-                    sim = _text_similarity(query, text) if query else 0.0
-                    overlap = _polygon_overlap_ratio_with_mask(poly_corr, mask01)
-                    center_score = _center_distance_score(c, center_for_auto, image_shape)
-                    valid_score = _poly_image_valid_score(poly_corr, image_shape)
-                    score = 2.0 * sim + 0.55 * overlap + 0.45 * center_score + 0.20 * valid_score
-                    mode_scores.append((score, mode, poly_corr, c, ax, short_len, long_len, sim, overlap, center_score, valid_score))
-
-                if not mode_scores:
-                    continue
-                mode_scores.sort(key=lambda x: x[0], reverse=True)
-                score, mode, poly_corr, center, axis, short_len, long_len, sim, overlap, center_score, valid_score = mode_scores[0]
-
-                _draw_polygon_on_image(corrected_img, poly_corr, (255, 255, 0), thickness=1, fill_alpha=0.04)
-                if center is not None:
-                    cx, cy = int(round(center[0])), int(round(center[1]))
-                    cv2.circle(corrected_img, (cx, cy), 3, (255, 255, 0), -1)
-                    _draw_text_safe(corrected_img, f"{i}:s{sim:.2f}/o{overlap:.2f}/{mode}", (cx + 4, cy - 4), scale=0.34)
-
-                candidates_log.append({
-                    "index": int(i),
-                    "text": text,
-                    "score": None if item.get("score") is None else float(item.get("score")),
-                    "source": item.get("source", "unknown"),
-                    "similarity_to_query": float(sim),
-                    "overlap_with_selected_mask": float(overlap),
-                    "center_distance_score": float(center_score),
-                    "image_valid_score": float(valid_score),
-                    "transform_mode": mode,
-                    "center": None if center is None else [float(center[0]), float(center[1])],
-                    "axis": None if axis is None else [float(axis[0]), float(axis[1])],
-                    "short_len": None if short_len is None else float(short_len),
-                    "long_len": None if long_len is None else float(long_len),
-                    "raw_poly": np.asarray(raw_poly, dtype=np.float32).tolist(),
-                    "corrected_poly": np.asarray(poly_corr, dtype=np.float32).tolist(),
-                })
-        except Exception:
-            traceback.print_exc()
-            candidates_log.append({"error": "failed to read or parse ocr_result.json"})
-    else:
-        candidates_log.append({"error": f"ocr_result.json not found: {ocr_path}"})
-
-    cv2.imwrite(str(debug_dir / f"{stem}_ocr_all_polygons_raw.png"), raw_img)
-    cv2.imwrite(str(debug_dir / f"{stem}_ocr_all_polygons_corrected.png"), corrected_img)
-    # 互換用に，従来名も補正後polygonとして保存する．
-    cv2.imwrite(str(debug_dir / f"{stem}_ocr_all_polygons.png"), corrected_img)
-    save_json(debug_dir / f"{stem}_ocr_all_polygons.json", {
-        "query": query,
-        "ocr_result_path": str(ocr_path),
-        "note": "raw_poly is the coordinate in ocr_result.json; corrected_poly is transformed to after_init_rgb.png coordinates.",
-        "selected_transform_mode": selected_transform_mode,
-        "num_candidates": len([c for c in candidates_log if "corrected_poly" in c]),
-        "candidates": candidates_log,
-    })
-
-    # ===== 2) merged結果のboxを描画 =====
-    merged_img = color_np.copy()
-    results = merged.get("results", []) if isinstance(merged, dict) else []
-    if results:
-        for i, r in enumerate(results):
-            box = r.get("box") if isinstance(r, dict) else None
-            poly = _poly_from_any(box)
-            if poly is not None:
-                _draw_polygon_on_image(merged_img, poly, (0, 255, 255), thickness=2, fill_alpha=0.08)
-                c, _, _, _ = _polygon_center_and_axis(poly)
-                if c is not None:
-                    _draw_text_safe(merged_img, f"merged{i}: {r.get('name', '')} score={r.get('score', '')}", (int(c[0]) + 5, int(c[1]) - 5), scale=0.45)
-    cv2.imwrite(str(debug_dir / f"{stem}_ocr_merged_box.png"), merged_img)
-
-    # ===== 3) 補正に使ったselected OCR polygonを描画・切り出し =====
-    selected_img = color_np.copy()
-    selected_raw_img = color_np.copy()
-    selected_poly = None
-    selected_raw_poly = None
-    if isinstance(selected, dict):
-        selected_poly = _poly_from_any(selected.get("poly"))
-        selected_raw_poly = _poly_from_any(selected.get("raw_poly"))
-
-    if selected_raw_poly is not None:
-        _draw_polygon_on_image(selected_raw_img, selected_raw_poly, (0, 165, 255), thickness=3, fill_alpha=0.18)
-    else:
-        _draw_text_safe(selected_raw_img, "No selected raw OCR polygon", (20, 40), scale=0.7)
-    cv2.imwrite(str(debug_dir / f"{stem}_ocr_selected_polygon_raw.png"), selected_raw_img)
-
-    if selected_poly is not None:
-        _draw_polygon_on_image(selected_img, selected_poly, (0, 0, 255), thickness=3, fill_alpha=0.18)
-        c, axis, short_len, long_len = _polygon_center_and_axis(selected_poly)
-        if c is not None:
-            cv2.circle(selected_img, (int(round(c[0])), int(round(c[1]))), 6, (255, 0, 0), -1)
-            _draw_text_safe(
-                selected_img,
-                f"selected OCR: {selected.get('text', '')} sim={float(selected.get('sim', 0.0)):.2f} mode={selected.get('transform_mode', '')}",
-                (int(round(c[0])) + 8, int(round(c[1])) - 8),
-                scale=0.42,
-            )
-        if c is not None and axis is not None:
-            ax, ay = float(axis[0]), float(axis[1])
-            length = 350.0
-            p1 = (int(round(c[0] - ax * length)), int(round(c[1] - ay * length)))
-            p2 = (int(round(c[0] + ax * length)), int(round(c[1] + ay * length)))
-            cv2.line(selected_img, p1, p2, (0, 0, 255), 2, cv2.LINE_AA)
-
-        crop = _crop_polygon_perspective(color_np, selected_poly)
-        if crop is not None:
-            cv2.imwrite(str(debug_dir / f"{stem}_ocr_selected_crop.png"), crop)
-    else:
-        _draw_text_safe(selected_img, "No selected OCR polygon", (20, 40), scale=0.7)
-
-    cv2.imwrite(str(debug_dir / f"{stem}_ocr_selected_polygon.png"), selected_img)
-
-def save_mask_refine_debug(
-    shot_dir: Path,
-    color_np: np.ndarray,
-    mask_before: np.ndarray,
-    mask_after: np.ndarray,
-    merged: dict,
-    refine_info: dict | None = None,
-    stem: str = "ocr_band_refine",
-    query: str | None = None,
-):
-    """
-    OCR帯補正のデバッグ用保存．
-    入力画像，補正前マスク，補正後マスク，差分，OCR/SAM対応ログを保存する．
-    """
-    debug_dir = Path(shot_dir) / "debug_ocr_band"
-    debug_dir.mkdir(parents=True, exist_ok=True)
-
-    mask_before = (mask_before > 0).astype(np.uint8)
-    mask_after = (mask_after > 0).astype(np.uint8)
-
-    # 入力画像保存
-    cv2.imwrite(str(debug_dir / f"{stem}_input_rgb.png"), color_np)
-
-    # マスク保存
-    cv2.imwrite(str(debug_dir / f"{stem}_mask_before.png"), mask_before * 255)
-    cv2.imwrite(str(debug_dir / f"{stem}_mask_after.png"), mask_after * 255)
-
-    # 削除された領域・残った領域
-    removed = ((mask_before == 1) & (mask_after == 0)).astype(np.uint8)
-    kept = ((mask_before == 1) & (mask_after == 1)).astype(np.uint8)
-
-    cv2.imwrite(str(debug_dir / f"{stem}_removed.png"), removed * 255)
-    cv2.imwrite(str(debug_dir / f"{stem}_kept.png"), kept * 255)
-
-    # overlay: 緑=残った領域，赤=削除された領域
-    overlay = color_np.copy()
-    overlay[kept == 1] = (0, 255, 0)
-    overlay[removed == 1] = (0, 0, 255)
-
-    blended = cv2.addWeighted(color_np, 0.65, overlay, 0.35, 0)
-    cv2.imwrite(str(debug_dir / f"{stem}_overlay_kept_removed.png"), blended)
-
-    # OCR中心線も描画
-    line_img = color_np.copy()
-    info = refine_info or {}
-    center = info.get("ocr_center")
-    axis = info.get("axis")
-    half_width = info.get("half_width_px")
-    if center is not None and axis is not None:
-        cx, cy = float(center[0]), float(center[1])
-        ax, ay = float(axis[0]), float(axis[1])
-        length = 1000.0
-        p1 = (int(round(cx - ax * length)), int(round(cy - ay * length)))
-        p2 = (int(round(cx + ax * length)), int(round(cy + ay * length)))
-        cv2.line(line_img, p1, p2, (0, 0, 255), 2)
-        cv2.circle(line_img, (int(round(cx)), int(round(cy))), 6, (255, 0, 0), -1)
-
-        # 帯の左右境界も描画
-        if half_width is not None:
-            nx = -ay
-            ny = ax
-            for sgn in (-1.0, 1.0):
-                ox = nx * float(half_width) * sgn
-                oy = ny * float(half_width) * sgn
-                q1 = (int(round(cx + ox - ax * length)), int(round(cy + oy - ay * length)))
-                q2 = (int(round(cx + ox + ax * length)), int(round(cy + oy + ay * length)))
-                cv2.line(line_img, q1, q2, (255, 0, 255), 1)
-
-    cv2.imwrite(str(debug_dir / f"{stem}_ocr_axis_band.png"), line_img)
-
-    # 側面張り出し抑制の結果を見やすくするため，補正後マスクの輪郭も軸画像へ重ねる．
-    mask_contour_img = line_img.copy()
-    contours, _ = cv2.findContours(mask_after, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if contours:
-        cv2.drawContours(mask_contour_img, contours, -1, (0, 255, 0), 2, cv2.LINE_AA)
-    cv2.imwrite(str(debug_dir / f"{stem}_ocr_axis_band_with_mask_after.png"), mask_contour_img)
-
-    # OCR文字領域そのものの可視化も保存する．
-    save_ocr_region_debug(
-        shot_dir=shot_dir,
-        color_np=color_np,
-        query=query,
-        mask01=mask_before,
-        merged=merged,
-        refine_info=info,
-        stem=stem,
-    )
-
-    log = {
-        "selected_mask_name": merged.get("book_name"),
-        "selected_mask_index": int(merged.get("sel_idx")) if merged.get("sel_idx") is not None else None,
-        "ocr_sam_results": merged.get("results"),
-        "mask_before_area_px": int(mask_before.sum()),
-        "mask_after_area_px": int(mask_after.sum()),
-        "kept_ratio": float(mask_after.sum() / max(mask_before.sum(), 1)),
-        "refine_info": info,
-    }
-    save_json(debug_dir / f"{stem}_log.json", log)
-
-    print(f"✔ Saved OCR-band debug files: {debug_dir}")
-
-def analyze_mask_rectangularity(
-    mask01: np.ndarray,
-    image_shape: tuple[int, int] | None = None,
-    *,
-    min_area_px: int = 200,
-    iou_threshold: float = 0.65,
-    extent_threshold: float = 0.65,
-    solidity_threshold: float = 0.92,
-    width_cv_threshold: float = 0.50,
-    width_max_median_threshold: float = 1.85,
-    approx_vertex_max: int = 8,
-):
-    """
-    選択SAMマスクが「きれいな回転長方形」に近いかを判定する．
-
-    目的:
-      側面部除去の列長フィルタは，正常な背表紙マスクまで削るリスクがある．
-      そこで，マスクが十分に長方形らしい場合は削る操作をスキップする．
-
-    判定指標:
-      - rotated_rect_iou : マスクと最小外接回転矩形のIoU．高いほど長方形らしい．
-      - extent           : mask_area / rotated_rect_area．高いほど矩形内が埋まっている．
-      - solidity         : contour_area / convex_hull_area．低いと凹みや欠けが多い．
-      - width_cv         : 長手方向に沿った断面幅の変動係数．低いほど幅が安定．
-      - width_max_over_median : 局所的な張り出しがあると大きくなる．
-
-    戻り値:
-      clean_rectangle=True なら，側面部除去を行わない．
-      needs_refine=True なら，OCR軸・列長に基づく削る操作を行う．
-    """
-    mask = (np.asarray(mask01) > 0).astype(np.uint8)
-    area = int(mask.sum())
-    info = {
-        "area_px": area,
-        "clean_rectangle": False,
-        "needs_refine": True,
-        "reason": "",
-        "thresholds": {
-            "iou_threshold": float(iou_threshold),
-            "extent_threshold": float(extent_threshold),
-            "solidity_threshold": float(solidity_threshold),
-            "width_cv_threshold": float(width_cv_threshold),
-            "width_max_median_threshold": float(width_max_median_threshold),
-            "approx_vertex_max": int(approx_vertex_max),
-        },
-    }
-
-    if area < int(min_area_px):
-        info["reason"] = "too small mask"
-        return info
-
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if not contours:
-        info["reason"] = "no contour"
-        return info
-
-    cnt = max(contours, key=cv2.contourArea)
-    contour_area = float(cv2.contourArea(cnt))
-    if contour_area <= 1.0:
-        info["reason"] = "invalid contour area"
-        return info
-
-    rect = cv2.minAreaRect(cnt)
-    (cx, cy), (rw, rh), angle = rect
-    rw = float(rw)
-    rh = float(rh)
-    rect_area = float(max(rw * rh, 1.0))
-    rect_box = cv2.boxPoints(rect).astype(np.float32)
-
-    rect_mask = np.zeros_like(mask, dtype=np.uint8)
-    cv2.fillPoly(rect_mask, [np.round(rect_box).astype(np.int32)], 1)
-    inter = int(((mask > 0) & (rect_mask > 0)).sum())
-    union = int(((mask > 0) | (rect_mask > 0)).sum())
-    rotated_rect_iou = float(inter / max(union, 1))
-    extent = float(area / rect_area)
-
-    hull = cv2.convexHull(cnt)
-    hull_area = float(max(cv2.contourArea(hull), 1.0))
-    solidity = float(contour_area / hull_area)
-
-    peri = float(cv2.arcLength(cnt, True))
-    approx = cv2.approxPolyDP(cnt, 0.025 * peri, True) if peri > 1.0 else cnt
-    approx_vertices = int(len(approx))
-
-    # 回転矩形の長手方向に沿って断面幅の安定性を見る．
-    # きれいな背表紙なら各スライスの幅が比較的安定し，側面張り出しがあると局所的に幅が増える．
-    long_axis = None
-    if rw >= rh:
-        # minAreaRect の angle は幅方向の角度に対応するため，rw>=rhならその方向を長手とする．
-        a = np.deg2rad(float(angle))
-        long_axis = np.array([np.cos(a), np.sin(a)], dtype=np.float64)
-    else:
-        a = np.deg2rad(float(angle) + 90.0)
-        long_axis = np.array([np.cos(a), np.sin(a)], dtype=np.float64)
-    long_axis = long_axis / max(float(np.linalg.norm(long_axis)), 1e-9)
-    normal = np.array([-long_axis[1], long_axis[0]], dtype=np.float64)
-    center = np.array([float(cx), float(cy)], dtype=np.float64)
-
-    ys, xs = np.where(mask > 0)
-    pts = np.stack([xs.astype(np.float64), ys.astype(np.float64)], axis=1)
-    rel = pts - center
-    s = rel @ long_axis
-    t = rel @ normal
-
-    width_cv = 999.0
-    width_median = 0.0
-    width_max_over_median = 999.0
-    width_valid_slices = 0
-    try:
-        # 書籍上下端は幅が欠けやすいので，中央80%程度で幅変動を見る．
-        s_low, s_high = np.percentile(s, [10.0, 90.0])
-        use = (s >= s_low) & (s <= s_high)
-        s_use = s[use]
-        t_use = t[use]
-        if s_use.size >= 50:
-            n_bins = max(8, min(80, int(round((s_high - s_low) / 10.0))))
-            edges = np.linspace(float(s_low), float(s_high), n_bins + 1)
-            widths = []
-            for i in range(n_bins):
-                m = (s_use >= edges[i]) & (s_use < edges[i + 1])
-                if np.count_nonzero(m) < 8:
-                    continue
-                q0, q1 = np.percentile(t_use[m], [5.0, 95.0])
-                widths.append(float(q1 - q0))
-            if len(widths) >= 4:
-                widths_np = np.asarray(widths, dtype=np.float64)
-                width_valid_slices = int(len(widths_np))
-                width_median = float(np.median(widths_np))
-                width_cv = float(np.std(widths_np) / max(width_median, 1e-6))
-                width_max_over_median = float(np.max(widths_np) / max(width_median, 1e-6))
-    except Exception:
-        pass
-
-    # 条件をやや保守的にする．「長方形っぽい」場合だけ削りを完全スキップする．
-    clean_rectangle = (
-        rotated_rect_iou >= float(iou_threshold)
-        and extent >= float(extent_threshold)
-        and solidity >= float(solidity_threshold)
-        and approx_vertices <= int(approx_vertex_max)
-        and (width_valid_slices < 4 or (
-            width_cv <= float(width_cv_threshold)
-            and width_max_over_median <= float(width_max_median_threshold)
-        ))
-    )
-
-    info.update({
-        "clean_rectangle": bool(clean_rectangle),
-        "needs_refine": bool(not clean_rectangle),
-        "reason": "clean rotated rectangle" if clean_rectangle else "irregular mask shape",
-        "contour_area_px": float(contour_area),
-        "rotated_rect_area_px": float(rect_area),
-        "rotated_rect_iou": float(rotated_rect_iou),
-        "extent": float(extent),
-        "solidity": float(solidity),
-        "approx_vertices": int(approx_vertices),
-        "width_cv": float(width_cv),
-        "width_median_px": float(width_median),
-        "width_max_over_median": float(width_max_over_median),
-        "width_valid_slices": int(width_valid_slices),
-        "rect_center": [float(cx), float(cy)],
-        "rect_size": [float(rw), float(rh)],
-        "rect_angle_deg": float(angle),
-        "rect_box": rect_box.tolist(),
-    })
-    return info
-
-
-def save_mask_rectangularity_debug(
-    shot_dir: Path,
-    color_np: np.ndarray,
-    mask01: np.ndarray,
-    shape_info: dict,
-    stem: str,
-):
-    """長方形判定のデバッグ画像とJSONを保存する．"""
-    debug_dir = Path(shot_dir) / "debug_mask_shape"
-    debug_dir.mkdir(parents=True, exist_ok=True)
-
-    mask = (np.asarray(mask01) > 0).astype(np.uint8)
-    cv2.imwrite(str(debug_dir / f"{stem}_mask_shape_input.png"), mask * 255)
-
-    img = color_np.copy()
-    overlay = img.copy()
-    overlay[mask > 0] = (0, 255, 0)
-    img = cv2.addWeighted(img, 0.70, overlay, 0.30, 0)
-
-    rect_box = shape_info.get("rect_box") if isinstance(shape_info, dict) else None
-    if rect_box is not None:
-        try:
-            pts = np.round(np.asarray(rect_box, dtype=np.float32)).astype(np.int32).reshape(-1, 1, 2)
-            cv2.polylines(img, [pts], True, (0, 0, 255), 2, cv2.LINE_AA)
-        except Exception:
-            pass
-
-    text_lines = [
-        f"clean={shape_info.get('clean_rectangle')}",
-        f"needs_refine={shape_info.get('needs_refine')}",
-        f"iou={float(shape_info.get('rotated_rect_iou', 0.0)):.3f}",
-        f"extent={float(shape_info.get('extent', 0.0)):.3f}",
-        f"solidity={float(shape_info.get('solidity', 0.0)):.3f}",
-        f"w_cv={float(shape_info.get('width_cv', 999.0)):.3f}",
-        f"w_max/med={float(shape_info.get('width_max_over_median', 999.0)):.3f}",
-    ]
-    y0 = 28
-    for i, txt in enumerate(text_lines):
-        y = y0 + i * 24
-        cv2.putText(img, txt, (20, y), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 3, cv2.LINE_AA)
-        cv2.putText(img, txt, (20, y), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 0, 0), 1, cv2.LINE_AA)
-
-    cv2.imwrite(str(debug_dir / f"{stem}_mask_shape_rectangularity.png"), img)
-    save_json(debug_dir / f"{stem}_mask_shape_rectangularity.json", shape_info)
-    print(f"✔ Saved mask rectangularity debug files: {debug_dir}")
-
-
-def save_pointcloud_screenshot(
-    pts_f: np.ndarray,
-    target_point: np.ndarray,
-    save_path: Path,
-    show_window: bool = False,
-) -> None:
-    """
-    点群とターゲット点を Open3D で描画し、そのスクリーンショットを保存する関数。
-    既存の visualize_points_and_target_open3d には影響を与えない。
-
-    Parameters
-    ----------
-    pts_f : (N, 3) np.ndarray
-        点群 [m]
-    target_point : (3,) np.ndarray
-        ターゲット点 [m]
-    save_path : Path
-        画像の保存先パス (png など)
-    show_window : bool
-        True の場合はウィンドウを表示、False の場合は非表示でレンダリングのみ
-    """
-    try:
-        pts = np.asarray(pts_f).reshape(-1, 3)
-        tgt = np.asarray(target_point).reshape(3)
-
-        # 点群
-        pcd = o3d.geometry.PointCloud()
-        pcd.points = o3d.utility.Vector3dVector(pts)
-
-        # ターゲット点を小さな球で可視化
-        sphere = o3d.geometry.TriangleMesh.create_sphere(radius=0.01)
-        sphere.translate(tgt)
-        sphere.paint_uniform_color([1.0, 0.0, 0.0])  # 赤色
-
-        vis = o3d.visualization.Visualizer()
-        vis.create_window(visible=show_window)
-        vis.add_geometry(pcd)
-        vis.add_geometry(sphere)
-
-        # 一度レンダリングしてからキャプチャ
-        vis.poll_events()
-        vis.update_renderer()
-
-        save_path.parent.mkdir(parents=True, exist_ok=True)
-        vis.capture_screen_image(str(save_path), do_render=True)
-
-        vis.destroy_window()
-        print(f"✔ Saved pointcloud screenshot: {save_path}")
-
-    except Exception:
-        # ここで落ちてもメイン処理に影響が出ないようにする
-        traceback.print_exc()
-        print("⚠ 点群スクリーンショット保存に失敗しました（処理は続行します）")
-
-# =============================================================================
-# Online / Offline 共通認識フロー
-# =============================================================================
-_SAM_RUNNER_CACHE = {}
-
-
-def _make_sam_config_compat(
-    encoder_path: str,
-    decoder_path: str,
-    sam_device: str,
-    *,
-    sam_pts_side: tuple[int, int] = (32, 8),
-    sam_decoder_k_keep: int = 1,
-    sam_target_len: int = 1024,
-):
-    """
-    infer_for_storage.py の版によって SamConfig の引数が異なるため，
-    高速化引数に対応している場合だけ渡す．
-    """
-    try:
-        return SamConfig(
-            encoder_path=encoder_path,
-            decoder_path=decoder_path,
-            device=sam_device,
-            target_len=int(sam_target_len),
-            pts_side=tuple(int(v) for v in sam_pts_side),
-            decoder_k_keep=int(sam_decoder_k_keep),
-        )
-    except TypeError:
-        return SamConfig(
-            encoder_path=encoder_path,
-            decoder_path=decoder_path,
-            device=sam_device,
-        )
-
-
-def _get_sam_runner_compat(
-    encoder_path: str,
-    decoder_path: str,
-    sam_device: str,
-    *,
-    sam_pts_side: tuple[int, int] = (32, 8),
-    sam_decoder_k_keep: int = 1,
-    sam_target_len: int = 1024,
-    use_cache: bool = True,
-):
-    backend = os.getenv("BOOK_SEGMENTATION_BACKEND", "sam3").strip().lower()
-    if backend != "sam3":
-        raise RuntimeError(
-            "BOOK_SEGMENTATION_BACKEND must be 'sam3'; automatic SAM2 fallback is disabled"
-        )
-    from detection.pro_handbook.sam3_runtime.service.client import Sam3BatchInfer
-
-    key = ("sam3-service", os.getenv("SAM3_ENDPOINT", "http://127.0.0.1:8765"))
-    if use_cache and key in _SAM_RUNNER_CACHE:
-        print("[SAM3 CACHE] reuse SAM3 service client")
-        return _SAM_RUNNER_CACHE[key]
-    runner = Sam3BatchInfer()
-    if use_cache:
-        _SAM_RUNNER_CACHE[key] = runner
-    return runner
-
-
 def _make_stage_save_cfg_compat(shot_dir: Path):
     """
     StageSaveCfg の版差を吸収する．
@@ -10247,16 +7980,6 @@ def _largest_component_ratio(mask01: np.ndarray) -> float | None:
     largest = int(np.max(stats[1:, cv2.CC_STAT_AREA]))
     return float(largest / max(area, 1))
 
-def _largest_component_ratio(mask01: np.ndarray) -> float | None:
-    mask01 = (np.asarray(mask01) > 0).astype(np.uint8)
-    area = int(mask01.sum())
-    if area <= 0:
-        return None
-    num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(mask01, connectivity=8)
-    if num_labels <= 1:
-        return None
-    largest = int(np.max(stats[1:, cv2.CC_STAT_AREA]))
-    return float(largest / max(area, 1))
 
 def save_clean_rectangle_shadow_debug(
     shot_dir: Path,
@@ -10968,42 +8691,28 @@ def _get_residual_policy_mode() -> str:
     mode = mode.replace("-", "_")
     if mode in {"", "BASELINE", "NONE", "OFF", "0"}:
         return "baseline"
-    if mode in {
-        "A",
-        "B",
-        "AB",
-        "AB_SAFE",
-        "ABSAFE",
-        "AB_SAFE_A_TUNED",
-        "AB_SAFE_TUNED",
-        "AB_SAFE_A_TUNED_V2",
-        "AB_SAFE_TUNED_V2",
-        "AB_SAFE_A_TUNED_V3",
-        "AB_SAFE_TUNED_V3",
-    }:
+    if mode in {"A", "B", "AB", "AB_SAFE", "ABSAFE", "AB_SAFE_A_TUNED", "AB_SAFE_TUNED", "AB_SAFE_A_TUNED_V2", "AB_SAFE_TUNED_V2"}:
         if mode == "ABSAFE":
             return "AB_SAFE"
         if mode == "AB_SAFE_TUNED":
             return "AB_SAFE_A_TUNED"
         if mode == "AB_SAFE_TUNED_V2":
             return "AB_SAFE_A_TUNED_V2"
-        if mode == "AB_SAFE_TUNED_V3":
-            return "AB_SAFE_A_TUNED_V3"
         return mode
     return "baseline"
 
 
 def _residual_policy_has_a(mode: str) -> bool:
-    return str(mode).upper() in {"A", "AB", "AB_SAFE", "AB_SAFE_A_TUNED", "AB_SAFE_A_TUNED_V2", "AB_SAFE_A_TUNED_V3"}
+    return str(mode).upper() in {"A", "AB", "AB_SAFE", "AB_SAFE_A_TUNED", "AB_SAFE_A_TUNED_V2"}
 
 
 def _residual_policy_has_b(mode: str) -> bool:
-    return str(mode).upper() in {"B", "AB", "AB_SAFE", "AB_SAFE_A_TUNED", "AB_SAFE_A_TUNED_V2", "AB_SAFE_A_TUNED_V3"}
+    return str(mode).upper() in {"B", "AB", "AB_SAFE", "AB_SAFE_A_TUNED", "AB_SAFE_A_TUNED_V2"}
 
 
 def _residual_policy_a_variant(mode: str) -> str:
     mode = str(mode).upper()
-    if mode in {"AB_SAFE_A_TUNED_V2", "AB_SAFE_A_TUNED_V3"}:
+    if mode == "AB_SAFE_A_TUNED_V2":
         return "a_tuned_v2"
     return "a_tuned" if mode == "AB_SAFE_A_TUNED" else "legacy"
 
@@ -11252,7 +8961,7 @@ def _evaluate_residual_policy_ab_safe_interaction(
     current_width_mm = None if current_width_m is None else float(current_width_m) * 1000.0
     out = {
         "mode": mode,
-        "enabled": mode in {"AB_SAFE", "AB_SAFE_A_TUNED", "AB_SAFE_A_TUNED_V2", "AB_SAFE_A_TUNED_V3"},
+        "enabled": mode in {"AB_SAFE", "AB_SAFE_A_TUNED", "AB_SAFE_A_TUNED_V2"},
         "A_then_B_overwrite_prevented": False,
         "A_after_width_plausible": False,
         "A_after_width_sensitivity": None,
@@ -11263,7 +8972,7 @@ def _evaluate_residual_policy_ab_safe_interaction(
         "skip_reason": None,
         "plausibility_reject_reasons": [],
     }
-    if mode not in {"AB_SAFE", "AB_SAFE_A_TUNED", "AB_SAFE_A_TUNED_V2", "AB_SAFE_A_TUNED_V3"}:
+    if mode not in {"AB_SAFE", "AB_SAFE_A_TUNED", "AB_SAFE_A_TUNED_V2"}:
         out["notes"].append("not AB_SAFE mode")
         return _jsonable_for_residual_diagnostics(out)
 
@@ -11370,25 +9079,6 @@ def _evaluate_residual_policy_b_width(
         "policy_B_candidate_kept_by_tuned_v2_guard": False,
         "tuned_v2_keep_reasons": [],
         "tuned_v2_reject_reasons": [],
-        "v3_enabled": False,
-        "v3_based_on": None,
-        "v3_small_width_guard_candidate": False,
-        "v3_small_width_guard_used": False,
-        "v3_small_width_guard_blocked": False,
-        "v3_small_width_guard_block_reason": None,
-        "v3_small_width_guard_block_reasons": [],
-        "v3_small_width_guard_proposal": None,
-        "v3_current_width_mm": None,
-        "v3_robust_width_mm": None,
-        "v3_current_minus_robust_mm": None,
-        "v3_current_over_robust_ratio": None,
-        "v3_p2p98_width_mm": None,
-        "v3_p10p90_width_mm": None,
-        "v3_p2p98_minus_p10p90_mm": None,
-        "v3_p2p98_over_p10p90_ratio": None,
-        "v3_largest_component_ratio": None,
-        "v3_keep_ratio": None,
-        "v3_valid_keep_ratio": None,
     }
     if not enabled:
         return out, current_width_m
@@ -11481,7 +9171,7 @@ def _evaluate_residual_policy_b_width(
     tuned_v2_keep_reasons = []
     tuned_v2_reject_reasons = []
     tuned_v2_kept = False
-    if mode in {"AB_SAFE_A_TUNED_V2", "AB_SAFE_A_TUNED_V3"} and reject_reasons and robust_width_mm is not None:
+    if mode == "AB_SAFE_A_TUNED_V2" and reject_reasons and robust_width_mm is not None:
         a_triggered = bool((residual_policy_interaction or {}).get("A_triggered", False))
         robust_delta = None if current_width_mm is None else float(current_width_mm - robust_width_mm)
         if a_triggered:
@@ -11539,62 +9229,6 @@ def _evaluate_residual_policy_b_width(
             tuned_v2_kept = True
             reject_reasons = []
 
-    v3_block_reasons = []
-    v3_blocked = False
-    v3_enabled = mode == "AB_SAFE_A_TUNED_V3"
-    if v3_enabled:
-        out["v3_enabled"] = True
-        out["v3_based_on"] = "AB_SAFE_A_TUNED_V2"
-        out["v3_small_width_guard_proposal"] = "Proposal_C_block_non_improving_validation_band"
-        out["v3_small_width_guard_candidate"] = bool(tuned_v2_kept)
-        out["v3_current_width_mm"] = current_width_mm
-        out["v3_robust_width_mm"] = robust_width_mm
-        out["v3_current_minus_robust_mm"] = None if current_width_mm is None or robust_width_mm is None else float(current_width_mm - robust_width_mm)
-        out["v3_current_over_robust_ratio"] = None if current_width_mm is None or robust_width_mm in (None, 0) else float(current_width_mm / robust_width_mm)
-        out["v3_p2p98_width_mm"] = p2
-        out["v3_p10p90_width_mm"] = p10
-        out["v3_p2p98_minus_p10p90_mm"] = None if p2 is None or p10 is None else float(p2 - p10)
-        out["v3_p2p98_over_p10p90_ratio"] = None if p2 is None or p10 in (None, 0) else float(p2 / p10)
-        out["v3_largest_component_ratio"] = largest_ratio
-        out["v3_keep_ratio"] = None
-        out["v3_valid_keep_ratio"] = None
-
-        if tuned_v2_kept:
-            ratio = out["v3_p2p98_over_p10p90_ratio"]
-            # Proposal C from the V2 small-width guard audit:
-            # block over-shrink-prone bands without using case id, book name, or GT.
-            if current_width_mm is not None and robust_width_mm is not None:
-                if current_width_mm < 13.0 and robust_width_mm < 10.55:
-                    v3_block_reasons.append(
-                        f"proposal_c_low_current_low_robust=current={current_width_mm:.3f}mm robust={robust_width_mm:.3f}mm"
-                    )
-            else:
-                v3_block_reasons.append("proposal_c_current_or_robust_width_unavailable")
-
-            if current_width_mm is not None and ratio is not None:
-                if 13.10 <= current_width_mm <= 13.25 and ratio < 1.21:
-                    v3_block_reasons.append(
-                        f"proposal_c_mid_current_low_ratio=current={current_width_mm:.3f}mm ratio={ratio:.3f}"
-                    )
-                if current_width_mm >= 13.4 and ratio > 1.232:
-                    v3_block_reasons.append(
-                        f"proposal_c_high_current_high_ratio=current={current_width_mm:.3f}mm ratio={ratio:.3f}"
-                    )
-            elif current_width_mm is None or ratio is None:
-                v3_block_reasons.append("proposal_c_current_or_ratio_unavailable")
-
-            if v3_block_reasons:
-                v3_blocked = True
-                tuned_v2_kept = False
-                reject_reasons = list(tuned_v2_reject_reasons) + v3_block_reasons
-                if not reject_reasons:
-                    reject_reasons = v3_block_reasons
-
-        out["v3_small_width_guard_blocked"] = bool(v3_blocked)
-        out["v3_small_width_guard_block_reasons"] = v3_block_reasons
-        out["v3_small_width_guard_block_reason"] = "; ".join(v3_block_reasons) if v3_block_reasons else None
-        out["v3_small_width_guard_used"] = bool(tuned_v2_kept)
-
     out["robust_width_candidate"] = robust_candidate_name
     out["selected_robust_width_mm"] = robust_width_mm
     out["policy_B_candidate_kept_by_tuned_v2_guard"] = bool(tuned_v2_kept)
@@ -11606,9 +9240,6 @@ def _evaluate_residual_policy_b_width(
         out["robust_width_adopted"] = True
         out["triggered"] = True
         out["reason"] = (
-            "robust width adopted by AB_SAFE_A_TUNED_V3 small-width stability guard"
-            if v3_enabled and tuned_v2_kept
-            else
             "robust width adopted by AB_SAFE_A_TUNED_V2 small-width stability guard"
             if tuned_v2_kept
             else "robust width adopted in residual policy experiment mode"
@@ -11741,53 +9372,6 @@ def save_residual_stage_diagnostics_debug(
     return {"debug_dir": str(debug_dir), "json": str(debug_dir / f"{stem}_stage_width_diagnostics.json"), "csv": str(table_path)}
 
 
-def merge_ocr_and_masks(
-    query: str,
-    masks,
-    shot_dir: Path,
-    interactive: bool = True,
-    threshold: int = 40,
-    master_json: str | Path | None = None,
-):
-    """
-    OCR 結果(json) と SAM マスクを統合して、選択マスクを返す。
-
-    master_json: 省略時はmultikey_matcher.pyのDEFAULT_MASTER_JSON(カテーテル用マスタ)を使う。
-    書籍等、別のマスタで識別したい場合はここに明示的にパスを渡す(2026-08-22追加。省略時に
-    カテーテル用マスタへ無条件フォールバックし、書籍クエリが全件「マスタに無い」扱いになる
-    バグを修正)。
-    """
-    results = match_text_to_mask_main(
-        query, masks, shot_dir, threshold=threshold, master_json=master_json,
-        save_all_assignments=True,
-    )
-
-    book_name = results[0]["name"] if results else None
-
-    sel_idx = None
-    if not interactive:
-        sel_idx = 1
-
-    if book_name:
-        m = re.search(r"(\d+)$", book_name)  # 末尾の連続数字
-        if m:
-            sel_idx = int(m.group(1))
-
-    if sel_idx is None:
-        raise RuntimeError("マスクIDが選べませんでした（OCR結果なし or 対応付け失敗）")
-
-    sel_mask = masks[sel_idx - 1]
-    mask01 = (np.asarray(sel_mask) > 0).astype(np.uint8)
-
-    return {
-        "results": results,
-        "book_name": book_name,
-        "sel_idx": sel_idx,
-        "sel_mask": sel_mask,
-        "mask01": mask01,
-    }
-
-
 def _run_recognition_core_like_offline(
     *,
     query: str,
@@ -11804,7 +9388,7 @@ def _run_recognition_core_like_offline(
     use_persistent_runtime: bool = True,
     sam_pts_side: tuple[int, int] = (32, 8),
     sam_decoder_k_keep: int = 1,
-    sam_target_len: int = 1024,
+    sam_target_len: int = 768,
     depth_merge_tolerance_raw: int = 30,
     show_pointcloud_gui: bool = False,
     save_pointcloud_debug: bool = False,
@@ -11919,7 +9503,7 @@ def _run_recognition_core_like_offline(
     }
     residual_policy_interaction_info = {
         "mode": residual_policy_mode,
-        "enabled": residual_policy_mode in {"AB_SAFE", "AB_SAFE_A_TUNED", "AB_SAFE_A_TUNED_V2", "AB_SAFE_A_TUNED_V3"},
+        "enabled": residual_policy_mode in {"AB_SAFE", "AB_SAFE_A_TUNED", "AB_SAFE_A_TUNED_V2"},
         "A_then_B_overwrite_prevented": False,
         "A_after_width_plausible": False,
         "A_after_width_sensitivity": None,
@@ -12031,6 +9615,91 @@ def _run_recognition_core_like_offline(
         return_info=True,
     )
     mask01 = ((mask01 > 0) & (depth_masked > 0)).astype(np.uint8)
+    _save_step_projection(
+        "01",
+        "after_depth_median_pm3cm_prefilter",
+        mask01,
+        depth_masked,
+        note="選択マスク内のDepth中央値±3cmで外れ値除去した直後．",
+    )
+    _record_residual_stage(
+        "after_depth_prefilter",
+        mask01,
+        depth_masked,
+        refine_stage=depth_anchor_refine_info,
+        column_stage={},
+        extra_info={"stage_id": "01", "depth_filter_detail": depth_filter_detail_info},
+    )
+
+    # 原因解析用：Depth補正後に残った有効Depth点を色分け保存する．
+    selected_depth_points_after_info = _save_mask_depth_points_debug_image(
+        shot_dir=shot_dir,
+        color_np=color_np,
+        depth_np_u16=depth_masked,
+        mask01=mask01,
+        stem=f"mask{sel_idx}{result_suffix}_selected_after_depth_prefilter",
+        title="Selected mask depth points AFTER depth prefilter",
+    )
+
+    # ===== 5.7) Depthで削れた背表紙内部を，OCR軸中心帯の中だけ補完する =====
+    # Depth閾値は側面除去には有効だが，背表紙面も穴あき・ガタガタになりやすい．
+    # そこで，Depth補正前のSAM選択マスクを上限候補として，OCR文字軸に沿った細い背表紙中心帯だけ復活させる．
+    # 復活画素のDepthには元の異常Depthを使わず，行(s-bin)ごとの既存Depth中央値を割り当てる．
+    mask01_before_spine_completion = mask01.copy()
+    depth_masked_before_spine_completion = depth_masked.copy()
+    mask01, depth_masked, spine_completion_info = complete_spine_band_after_depth_prefilter(
+        mask01_depth_filtered=mask01_before_spine_completion,
+        depth_masked_depth_filtered=depth_masked_before_spine_completion,
+        selected_mask01_before_depth=mask01_before_depth_filter,
+        depth_np_u16=depth_np_u16,
+        refine_info=depth_anchor_refine_info,
+        image_shape=color_np.shape[:2],
+        s_bin_size_px=5.0,
+        ocr_short_width_scale=1.45,
+        min_spine_width_px=30.0,
+        max_spine_width_px=58.0,
+        extra_margin_px=2.0,
+        s_range_percentiles=(1.0, 99.0),
+        min_candidate_pixels=80,
+        min_keep_ratio_after_completion=0.20,
+        max_area_growth_ratio=1.80,
+        fill_depth_by_row_median=True,
+    )
+
+    try:
+        _save_points_and_overlay(
+            rgb_pil,
+            [mask01],
+            shot_dir,
+            f"mask{sel_idx}{result_suffix}_after_depth_prefilter_spine_completed",
+            draw_ids=False,
+        )
+    except Exception as e:
+        spine_completion_info["overlay_save_error"] = str(e)
+
+    selected_depth_points_after_completion_info = _save_mask_depth_points_debug_image(
+        shot_dir=shot_dir,
+        color_np=color_np,
+        depth_np_u16=depth_masked,
+        mask01=mask01,
+        stem=f"mask{sel_idx}{result_suffix}_selected_after_depth_prefilter_spine_completed",
+        title="Selected mask depth points AFTER depth prefilter + spine completion",
+    )
+    _save_step_projection(
+        "02",
+        "after_depth_prefilter_spine_completion",
+        mask01,
+        depth_masked,
+        note="Depth補正後に，OCR軸中心帯だけ背表紙内部を補完した後．",
+    )
+    _record_residual_stage(
+        "after_depth_prefilter_spine_completion",
+        mask01,
+        depth_masked,
+        refine_stage=depth_anchor_refine_info,
+        column_stage={},
+        extra_info={"stage_id": "02", "spine_completion": spine_completion_info},
+    )
 
     _save_step_projection(
         "01",
@@ -13177,69 +10846,6 @@ def _run_recognition_core_like_offline(
     return theta_rad, target_point, book_width * 1000.0, shot_dir
 
 
-def depth_filter_like_viewer(raw_depth_frame: rs.depth_frame) -> rs.depth_frame:
-    """
-    rs-viewer に近いフィルタ処理（あなたの depth_filter と同等）
-    """
-    decim = rs.decimation_filter()
-    decim.set_option(rs.option.filter_magnitude, 2.0)
-
-    spat = rs.spatial_filter()
-    spat.set_option(rs.option.filter_magnitude, 2.0)
-    spat.set_option(rs.option.filter_smooth_alpha, 0.5)
-    spat.set_option(rs.option.filter_smooth_delta, 20.0)
-
-    hole_fill = rs.hole_filling_filter()
-
-    depth_to_disparity = rs.disparity_transform(True)
-    disparity_to_depth = rs.disparity_transform(False)
-
-    # viewer準拠: decimation は RGB 解像とズレる危険があるのでスキップ
-    filtered = depth_to_disparity.process(raw_depth_frame)
-    filtered = spat.process(filtered)
-    filtered = disparity_to_depth.process(filtered)
-    filtered = hole_fill.process(filtered)
-    return filtered.as_depth_frame()
-
-
-def capture_one_shot(pipe, cfg, align, shot_dir, *, stem: str, color_only: bool = False):
-    profile = pipe.start(cfg)
-
-    for _ in range(10):
-        pipe.wait_for_frames()
-
-    frames = pipe.wait_for_frames()
-
-    if color_only:
-        color_frame = frames.get_color_frame()
-        color_np = np.asanyarray(color_frame.get_data())
-
-        # 左右反転しないで保存
-        cv2.imwrite(str(shot_dir / f"{stem}_rgb.png"), color_np)
-
-        pipe.stop()
-        return color_np, None, None, None
-
-    # depthも使う場合（2回目）
-    align_frames = align.process(frames)
-    depth_frame = depth_filter_like_viewer(align_frames.get_depth_frame())
-    color_frame = align_frames.get_color_frame()
-
-    color_np = np.asanyarray(color_frame.get_data())
-    depth_np_u16 = np.asanyarray(depth_frame.get_data())
-
-    # 左右反転しないで保存
-    cv2.imwrite(str(shot_dir / f"{stem}_rgb.png"), color_np)
-    np.save(shot_dir / f"{stem}_depth.npy", depth_np_u16)
-
-    dprof = rs.video_stream_profile(depth_frame.get_profile())
-    intr = dprof.get_intrinsics()
-    depth_scale = float(profile.get_device().first_depth_sensor().get_depth_scale())
-
-    pipe.stop()
-    return color_np, depth_np_u16, intr, depth_scale
-
-
 def run_capture_and_pca(
     query: str,
     out_dir: str | Path = "captures",
@@ -13248,13 +10854,13 @@ def run_capture_and_pca(
     height: int = 720,
     fps: int = 6,
     sam_device: str = "gpu",
-    encoder_path: str = "/home/book/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
-    decoder_path: str = "/home/book/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
+    encoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
+    decoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
     interactive: bool = True,
     use_persistent_runtime: bool = True,
     sam_pts_side: tuple[int, int] = (32, 8),
     sam_decoder_k_keep: int = 1,
-    sam_target_len: int = 1024,
+    sam_target_len: int = 768,
     depth_merge_tolerance_raw: int = 30,
     show_pointcloud_gui: bool = False,
     save_pointcloud_debug: bool = False,
@@ -13325,13 +10931,13 @@ def run_capture_and_pca_offline(
     query: str,
     shot_dir: str | Path,
     sam_device: str = "gpu",
-    encoder_path: str = "/home/book/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
-    decoder_path: str = "/home/book/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
+    encoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
+    decoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
     interactive: bool = True,
     use_persistent_runtime: bool = True,
     sam_pts_side: tuple[int, int] = (32, 8),
     sam_decoder_k_keep: int = 1,
-    sam_target_len: int = 1024,
+    sam_target_len: int = 768,
     depth_merge_tolerance_raw: int = 30,
     show_pointcloud_gui: bool = False,
     save_pointcloud_debug: bool = False,
@@ -13478,6 +11084,22 @@ def main():
         pipe.stop()
         cv2.destroyAllWindows()
 
+# def main():
+#     ap = argparse.ArgumentParser()
+#     ap.add_argument("--out", type=str, default="captures", help="撮影と結果保存のベースフォルダ")
+#     ap.add_argument("--w", type=int, default=1280)
+#     ap.add_argument("--h", type=int, default=720)
+#     ap.add_argument("--fps", type=int, default=6)
+#     ap.add_argument("--sam_device", choices=["gpu", "cpu", "auto"], default="gpu")
+#     ap.add_argument(
+#         "--encoder",
+#         default="/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
+#     )
+#     ap.add_argument(
+#         "--decoder",
+#         default="/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
+#     )
+#     args = ap.parse_args()
 
     
 
