@@ -15,17 +15,17 @@ import cv2
 # 既存PP-OCRv5
 # ==========================================
 OCR_DETECTION_MODEL_DIR = Path(
-    "/home/book/.paddlex/official_models/"
+    "/home/catheter/.paddlex/official_models/"
     "PP-OCRv5_server_det"
 )
 
 OCR_RECOGNITION_MODEL_DIR = Path(
-    "/home/book/.paddlex/official_models/"
+    "/home/catheter/.paddlex/official_models/"
     "PP-OCRv5_server_rec"
 )
 
 OCR_VISUALIZATION_FONT = Path(
-    "/home/book/.paddlex/fonts/simfang.ttf"
+    "/home/catheter/.paddlex/fonts/simfang.ttf"
 )
 
 

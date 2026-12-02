@@ -2937,7 +2937,7 @@ def main_sequence(  # pyright: ignore[reportGeneralTypeIssues]
         
         waypoint_node.reset()
         waypoint_node.play_direct(
-            "/home/book/pro_book_SAM3/pro_hand_book_python/ros2_ws/src/xarm7_teaching/config/init.yaml"
+            "/home/catheter/pro_book/pro_hand_book_python-tracking-test/ros2_ws/src/xarm7_teaching/config/init.yaml"
         )
 
 
@@ -3789,8 +3789,8 @@ def main():
         waypoint_node.reset()
 
         waypoint_node.play_direct(
-            "/home/book/pro_book_SAM3/"
-            "pro_hand_book_python/"
+            "/home/catheter/pro_book/"
+            "pro_hand_book_python-tracking-test/"
             "ros2_ws/src/xarm7_teaching/"
             "config/init.yaml"
         )

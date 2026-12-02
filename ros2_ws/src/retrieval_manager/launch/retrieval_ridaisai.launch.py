@@ -8,7 +8,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
-BASE_DIR = "/home/book/pro_book_SAM3/pro_hand_book_python"
+BASE_DIR = "/home/catheter/pro_book/pro_hand_book_python-tracking-test"
 PYTHON = BASE_DIR + "/.pro_hand_book_fixed/bin/python3"
 
 INTEGRATION_SCRIPT = (

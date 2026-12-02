@@ -76,7 +76,7 @@ from std_msgs.msg import Bool
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-CONFIG_PATH = "/home/book/pro_book_SAM3/pro_hand_book_python/Retrieval_integration.yaml"
+CONFIG_PATH = "/home/catheter/pro_book/pro_hand_book_python-tracking-test/Retrieval_integration.yaml"
 
 # ============================================================
 # カテーテル用モンキーパッチ
@@ -1181,7 +1181,7 @@ def main():
     config = load_config(CONFIG_PATH)
 
     config["books"]["master_file"] = (
-        "/home/book/pro_book_SAM3/pro_hand_book_python/"
+        "/home/catheter/pro_book/pro_hand_book_python-tracking-test/"
         "master_json/master_used_1028.json"
     )
 

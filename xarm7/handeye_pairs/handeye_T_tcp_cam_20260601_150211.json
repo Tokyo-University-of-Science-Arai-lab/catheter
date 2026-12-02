@@ -1,6 +1,6 @@
 {
   "created_at": "2026-06-01T15:02:11",
-  "input_json": "/home/book/pro_book/pro_hand_book_python/xarm7/handeye_pairs/handeye_pairs_20260601_144910_076.json",
+  "input_json": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/handeye_pairs/handeye_pairs_20260601_144910_076.json",
   "settings": {
     "method": "DANIILIDIS",
     "robot_euler_order": "zyx",

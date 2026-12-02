@@ -12,8 +12,8 @@
     "定価（本体3200円+税）",
     "1923004032008"
   ],
-  "input_image": "/home/book/pro_book_SAM3/pro_hand_book_python/captures_strage/20260826_182650_live_sam3_refined_sam2_width/book_barcode/ocr/ocr_input.png",
+  "input_image": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures_strage/20260826_182650_live_sam3_refined_sam2_width/book_barcode/ocr/ocr_input.png",
   "method": "shared_cached_paddleocr",
-  "ocr_overlay_path": "/home/book/pro_book_SAM3/pro_hand_book_python/captures_strage/20260826_182650_live_sam3_refined_sam2_width/book_barcode/ocr/ocr_overlay.png",
+  "ocr_overlay_path": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures_strage/20260826_182650_live_sam3_refined_sam2_width/book_barcode/ocr/ocr_overlay.png",
   "worker_pid": 166099
 }

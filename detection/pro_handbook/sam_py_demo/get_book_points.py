@@ -398,7 +398,7 @@ def _build_offline_ocr_env():
     # PaddleOCR側が親プロセスのCUDA/cuBLASを拾って不安定になるのを避ける．
     env.pop("LD_LIBRARY_PATH", None)
     env["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
-    env["PADDLE_PDX_LOCAL_FONT_FILE_PATH"] = "/home/book/.paddlex/fonts/simfang.ttf"
+    env["PADDLE_PDX_LOCAL_FONT_FILE_PATH"] = "/home/catheter/.paddlex/fonts/simfang.ttf"
     env["CUDA_VISIBLE_DEVICES"] = "0"
     return env
 
@@ -9485,8 +9485,8 @@ def run_capture_and_pca(
     height: int = 720,
     fps: int = 6,
     sam_device: str = "gpu",
-    encoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
-    decoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
+    encoder_path: str = "/home/catheter/pro_book/pro_hand_book_python-tracking-test/models/sam_vit_h_4b8939.encoder.onnx",
+    decoder_path: str = "/home/catheter/pro_book/pro_hand_book_python-tracking-test/models/sam_vit_h_4b8939.decoder.onnx",
     interactive: bool = True,
     use_persistent_runtime: bool = True,
     sam_pts_side: tuple[int, int] = (32, 8),
@@ -9562,8 +9562,8 @@ def run_capture_and_pca_offline(
     query: str,
     shot_dir: str | Path,
     sam_device: str = "gpu",
-    encoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
-    decoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
+    encoder_path: str = "/home/catheter/pro_book/pro_hand_book_python-tracking-test/models/sam_vit_h_4b8939.encoder.onnx",
+    decoder_path: str = "/home/catheter/pro_book/pro_hand_book_python-tracking-test/models/sam_vit_h_4b8939.decoder.onnx",
     interactive: bool = True,
     use_persistent_runtime: bool = True,
     sam_pts_side: tuple[int, int] = (32, 8),
@@ -9724,11 +9724,11 @@ def main():
 #     ap.add_argument("--sam_device", choices=["gpu", "cpu", "auto"], default="gpu")
 #     ap.add_argument(
 #         "--encoder",
-#         default="/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
+#         default="/home/catheter/pro_book/pro_hand_book_python-tracking-test/models/sam_vit_h_4b8939.encoder.onnx",
 #     )
 #     ap.add_argument(
 #         "--decoder",
-#         default="/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
+#         default="/home/catheter/pro_book/pro_hand_book_python-tracking-test/models/sam_vit_h_4b8939.decoder.onnx",
 #     )
 #     args = ap.parse_args()
 

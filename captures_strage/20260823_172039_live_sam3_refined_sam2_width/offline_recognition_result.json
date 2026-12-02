@@ -1015,7 +1015,7 @@
     }
   },
   "processing_seconds": 4.358497231994988,
-  "returned_shot_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures_strage/20260823_172039_live_sam3_refined_sam2_width",
+  "returned_shot_dir": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures_strage/20260823_172039_live_sam3_refined_sam2_width",
   "width_method": "sam2_compatible_width_only",
   "mask_width_mode": "slice_minmax_median",
   "current_sam3_width_mm": 12.51196302473545,

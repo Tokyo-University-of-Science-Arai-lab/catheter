@@ -223,7 +223,7 @@ class JointCurrentLogger:
     """
 
     SUMMARY_PATH = (
-        "/home/book/pro_book_SAM3/pro_hand_book_python/captures/"
+        "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/"
         "joint_current_summary.csv"
     )
 
@@ -995,7 +995,7 @@ class XArm7:
             # サマリーCSVへ追記
             # ==================================================
             summary_path = _Path(
-                "/home/book/pro_book_SAM3/pro_hand_book_python/captures/j1_current_summary.csv"
+                "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/j1_current_summary.csv"
             )
             summary_path.parent.mkdir(parents=True, exist_ok=True)
             summary_exists = summary_path.exists()
@@ -1025,7 +1025,7 @@ class XArm7:
             # 既存の j1_current_summary.csv は列を変えずにそのまま残す
             # ==================================================
             summary_v2_path = _Path(
-                "/home/book/pro_book_SAM3/pro_hand_book_python/captures/j1_current_summary_v2.csv"
+                "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/j1_current_summary_v2.csv"
             )
             v2_exists = summary_v2_path.exists()
             with summary_v2_path.open("a", newline="", encoding="utf-8") as f:

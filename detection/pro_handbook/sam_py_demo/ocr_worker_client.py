@@ -84,7 +84,7 @@ def _build_worker_env():
     env[
         "PADDLE_PDX_LOCAL_FONT_FILE_PATH"
     ] = (
-        "/home/book/.paddlex/"
+        "/home/catheter/.paddlex/"
         "fonts/simfang.ttf"
     )
 

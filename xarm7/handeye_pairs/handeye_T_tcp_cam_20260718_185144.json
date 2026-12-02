@@ -1,6 +1,6 @@
 {
   "created_at": "2026-07-18T18:51:44",
-  "input_csv": "/home/book/pro_book/pro_hand_book_python/xarm7/charuco_variation_plots/sampling_csv/charuco_handeye_samples_20260718_163556.csv",
+  "input_csv": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/charuco_variation_plots/sampling_csv/charuco_handeye_samples_20260718_163556.csv",
   "settings": {
     "method": "DANIILIDIS",
     "source_T_base_tcp_translation_unit": "mm",
@@ -959,7 +959,7 @@
         "rejected_source_csv_rows": []
       }
     ],
-    "inlier_csv": "/home/book/pro_book/pro_hand_book_python/xarm7/charuco_variation_plots/sampling_csv/charuco_handeye_samples_20260718_163556_inliers_20260718_185144.csv"
+    "inlier_csv": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/charuco_variation_plots/sampling_csv/charuco_handeye_samples_20260718_163556_inliers_20260718_185144.csv"
   },
   "optimization": {
     "success": true,
