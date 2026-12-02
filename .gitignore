@@ -186,3 +186,8 @@ xarm7/xarm_current_logs/
 *.pem
 *.key
 captures_oldPC/captures.7z
+
+# 認識評価データ(reco/)・micromamba環境は巨大なため追跡対象外
+# (git add -A 等で未追跡28万ファイル/175GBが走査され極端に遅くなるため、2026-12-02追加)
+reco/
+detection/pro_handbook/sam3_runtime/.micromamba/
