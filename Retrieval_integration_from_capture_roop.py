@@ -1401,6 +1401,9 @@ def main():
     print("撮影姿勢への移動完了後、自動で認識を開始します。")
     print("========================================")
 
+    # 起動直後にアームが動かないよう、撮影姿勢への移動前にEnterを待つ。
+    input("Enter: 出庫撮影姿勢へ移動 (Ctrl+C: 終了) ")
+
     print("[CAPTURE START] moveJ_to_capture_right_strage")
     ret = arm.moveJ_to_capture_right_strage(
         asynchronous=False
