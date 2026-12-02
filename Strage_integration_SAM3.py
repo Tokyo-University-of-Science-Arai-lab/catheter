@@ -3,7 +3,7 @@ import os
 import os
 
 os.environ["BOOK_CAPTURE_ROOT"] = (
-    "/home/book/pro_book_SAM3/"
+    "/home/catheter/pro_book/"
     "pro_hand_book_python/"
     "captures_strage"
 )
@@ -57,21 +57,21 @@ from detection.pro_handbook.sam_py_demo.ocr_worker_client import (
 # ============================================================
 # PATH / CONFIG
 # ============================================================
-PROJECT_DIR = Path("/home/book/pro_book_SAM3/pro_hand_book_python")
+PROJECT_DIR = Path("/home/catheter/pro_book/pro_hand_book_python")
 CONFIG_PATH = PROJECT_DIR / "Retrieval_integration.yaml"
 
 INIT_TO_CONTAINER_CAPTURE_YAML = Path(
-    "/home/book/pro_book_SAM3/pro_hand_book_python/"
+    "/home/catheter/pro_book/pro_hand_book_python/"
     "ros2_ws/src/xarm7_teaching/config/init_to_container_capture.yaml"
 )
 
 STORAGE_CAPTURE_TO_BARCODE_YAML = Path(
-    "/home/book/pro_book_SAM3/pro_hand_book_python/"
+    "/home/catheter/pro_book/pro_hand_book_python/"
     "ros2_ws/src/xarm7_teaching/config/strage_capture_to_barcode.yaml"
 )
 
 BARCODE_CAPTURE_YAML = Path(
-    "/home/book/pro_book_SAM3/pro_hand_book_python/"
+    "/home/catheter/pro_book/pro_hand_book_python/"
     "ros2_ws/src/xarm7_teaching/config/barcode_to_capture.yaml"
 )
 

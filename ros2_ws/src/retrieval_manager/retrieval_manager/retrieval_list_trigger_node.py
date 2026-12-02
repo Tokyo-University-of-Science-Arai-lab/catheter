@@ -19,7 +19,7 @@ from std_msgs.msg import String, Bool, Int32, Float32
 
 
 DEFAULT_CONFIG_PATH = (
-    "/home/book/pro_book_SAM3/pro_hand_book_python/"
+    "/home/catheter/pro_book/pro_hand_book_python/"
     "Retrieval_integration.yaml"
 )
 

@@ -49,7 +49,7 @@ It cannot be faithfully recomputed from the remaining saved intermediates.
 
 Output:
 
-`/home/book/pro_book_SAM3/pro_hand_book_python/captures/100test_sam2_compatible_geometry_20260724_214950`
+`/home/catheter/pro_book/pro_hand_book_python/captures/100test_sam2_compatible_geometry_20260724_214950`
 
 - 94 saved successful cases evaluated; six inherited recognition/input
   failures were not retried.

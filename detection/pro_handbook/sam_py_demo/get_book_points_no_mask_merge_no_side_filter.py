@@ -566,7 +566,6 @@ def run_capture_and_pca_offline_no_mask_merge_no_side_filter(
     _write_json(shot_dir / "pca_result_offline.json", pca_json)
 
     service_info = _read_json(shot_dir / "sam3_service_inference.json")
-    similarity = _read_json(shot_dir / "similarity_scores.json")
     ocr_result = _read_json(shot_dir / "ocr_result.json")
     ocr_runtime = _read_json(shot_dir / "ocr_runtime_info.json")
     selected_ocr = (
@@ -613,8 +612,13 @@ def run_capture_and_pca_offline_no_mask_merge_no_side_filter(
         "selected_ocr_confidence": _selected_ocr_confidence(
             ocr_result, selected_ocr
         ),
-        "ocr_matching_score": similarity["scores"][0].get("score"),
-        "ocr_candidate_count": len(similarity.get("scores", [])),
+        # 2026-10-22: similarity_scores.json(旧方式=only_one_tilted.pyの出力)は
+        # multikeyでは作られないため、同じ情報をmerged["results"](multikeyの
+        # 結果、既に計算済み)から取る。
+        "ocr_matching_score": (
+            merged["results"][0]["score"] if merged.get("results") else None
+        ),
+        "ocr_candidate_count": len(merged.get("results", [])),
         "raw_mask_count": service_info.get("raw_mask_count"),
         "nms_mask_count": service_info.get("nms_mask_count"),
         "gpu_max_memory_mb": (service_info.get("service_metadata") or {}).get(

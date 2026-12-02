@@ -75,7 +75,7 @@ RESULT_CSV_PATH = (
 )
 
 HANDEYE_JSON_PATH = (
-    "/home/book/pro_book_SAM3/pro_hand_book_python/xarm7/handeye_pairs/handeye_T_tcp_cam_20260717_223007 copy2.json"
+    "/home/catheter/pro_book/pro_hand_book_python/xarm7/handeye_pairs/handeye_T_tcp_cam_20260717_223007 copy2.json"
 )
 
 SIDE = "right"

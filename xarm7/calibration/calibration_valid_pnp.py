@@ -6,7 +6,7 @@ from pathlib import Path
 
 # =========================================================
 # import path fix
-# /home/book/pro_book_SAM3/pro_hand_book_python を import パスに追加
+# /home/catheter/pro_book/pro_hand_book_python を import パスに追加
 # =========================================================
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

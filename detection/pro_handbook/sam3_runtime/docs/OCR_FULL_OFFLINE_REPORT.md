@@ -107,7 +107,7 @@ No download was attempted.
 ## Fixed-image comparison
 
 Input:
-`/home/book/pro_book_SAM3/pro_hand_book_python/captures/100test/1/after_init_rgb.png`
+`/home/catheter/pro_book/pro_hand_book_python/captures/100test/1/after_init_rgb.png`
 
 | Item | Before | After |
 |---|---:|---:|

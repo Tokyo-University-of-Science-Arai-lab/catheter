@@ -8,8 +8,10 @@ try:
     dxl = Dynamixel("/dev/ttyUSB0", 57600) #インスタンス化
     kb = kbhit.KBHit() #キーボード入力のクラス立ち上げ
     time.sleep(0.5)  #通信が確立するまでちょっと待つ（待たなくても良いが高速すぎるとバッファが溢れ命令実行漏れが発生する）
-    dxl.reboot(1)    # ハードウェアエラーをクリア
-    time.sleep(0.5)  # reboot後の起動待ち
+    # reboot()は多回転カウンタをリセットしてしまい、pos.gripper.close等の
+    # エンコーダ基準がズレるため呼ばない(id_1_gripper_home_calibrate.pyと同じ方針)。
+    # dxl.reboot(1)    # ハードウェアエラーをクリア
+    # time.sleep(0.5)  # reboot後の起動待ち
     dxl.disable_torque(1)
     dxl.set_mode_ex_position(1) # 拡張位置制御モードに設定
 

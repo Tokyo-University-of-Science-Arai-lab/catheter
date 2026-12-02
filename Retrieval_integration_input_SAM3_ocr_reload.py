@@ -1,4 +1,5 @@
 import os
+import re
 
 # This executable keeps SAM3 persistent, but serializes OCR after SAM3 and
 # tears down the OCR process after every OCR job.
@@ -152,6 +153,16 @@ def _short_shot_dir(shot_dir):
     suffix = Path(*parts[captures_index:]).as_posix()
     return f"/{suffix}"
 
+_XML_INVALID_CHARS_RE = re.compile(
+    "[^\u0009\u000A\u000D -퟿-�]"
+)
+
+
+def _strip_xml_invalid_chars(text: str) -> str:
+    """XML(ods)に書き込めない制御文字等を除去する。"""
+    return _XML_INVALID_CHARS_RE.sub("", text)
+
+
 def _ods_safe_value(value):
     """ODSへ書き込める値に変換する。"""
     if value is None:
@@ -161,15 +172,18 @@ def _ods_safe_value(value):
         value = value.item()
 
     if isinstance(value, Path):
-        return str(value)
+        return _strip_xml_invalid_chars(str(value))
 
     if isinstance(value, float) and not math.isfinite(value):
         return ""
 
-    if isinstance(value, (str, int, float, bool)):
+    if isinstance(value, str):
+        return _strip_xml_invalid_chars(value)
+
+    if isinstance(value, (int, float, bool)):
         return value
 
-    return str(value)
+    return _strip_xml_invalid_chars(str(value))
 
 
 def _find_next_ods_row(sheet, column_count):
@@ -404,17 +418,20 @@ def main_sequence(
     HandMotors_retrieval = None
 
     try:
-        print('start sequence')
         shelf_manager.received = False
         waypoint_node.reset()
         # ==============================
         # shelf_id 受信待ち
         # ==============================
-        node.get_logger().info("Waiting for /shelf_id ...")
+        ##node.get_logger().info("Waiting for /shelf_id ...")
+        shelf_manager.set_from_string(str(config.get("shelf_id")))
 
 
         while rclpy.ok() and not shelf_manager.is_received():
             executor.spin_once(timeout_sec=0.1)
+
+        side = shelf_manager.get_side()
+
 
         side = shelf_manager.get_side()
         height = shelf_manager.get_height()
@@ -455,7 +472,7 @@ def main_sequence(
         # ==============================
         HandMotors_retrieval = HandBook_retrieval.init_dynamixels() 
         print("xarm ready")
-        safe_motion(lambda: arm.moveJ_to_init_Q_DEG(), monitor, "init_pose")
+        safe_motion(lambda: arm.moveJ_to_init_Q_DEG(velocity=0.5), monitor, "init_pose")
         bar_dir = Path(config["paths"]["capture"]["bookshelf_barcode"])
         bar_dir.mkdir(parents=True, exist_ok=True)
 
@@ -504,7 +521,7 @@ def main_sequence(
 
         # デバッグ上書き回避したいならサブディレクトリを毎回作るのがおすすめ
         # 例: bar_dir / time.strftime("%Y%m%d_%H%M%S")
-        bar_dir = Path("/home/book/pro_book_SAM3/pro_hand_book_python/captures/bookshelf_barcode")
+        bar_dir = Path("/home/catheter/pro_book/pro_hand_book_python/captures/bookshelf_barcode")
         bar_dir.mkdir(parents=True, exist_ok=True)
 
         detected2 = False
@@ -556,7 +573,13 @@ def main_sequence(
 
         # ==============================
         # init → capture 姿勢へ（Waypoint）
-        node.get_logger().info("Waiting for manual /navigation_goal_final")
+        # AMR不使用: /navigation_goal_final を待たず、trigger_goal()を直接呼ぶ
+        # （xarm_init_to_capture_integration.pyのコメント参照）。
+        # waypoint_nodeはmain_sequenceのshelf_managerとは別インスタンスを
+        # 持っているため、こちらにもshelf_idを設定する。
+        waypoint_node.shelf_manager.set_from_string(str(config.get("shelf_id")))
+        waypoint_node.trigger_goal()
+        node.get_logger().info("Waypoint playing to capture pose...")
 
         while rclpy.ok() and not waypoint_node.is_finished():
             executor.spin_once(timeout_sec=0.1)

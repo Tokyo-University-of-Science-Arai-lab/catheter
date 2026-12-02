@@ -13,7 +13,7 @@
   "cases": [
     {
       "case": "20260723_165044_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_165044_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_165044_no_mask_merge_no_side_filter",
       "category": "clean",
       "component_count": 1,
       "component_areas": [
@@ -37,12 +37,12 @@
           ],
           "point_counts": null,
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_165044_no_mask_merge_no_side_filter/pca_result_offline.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_165044_no_mask_merge_no_side_filter/pca_result_offline.json"
         },
         "refine_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_165044_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_165044_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -108,12 +108,12 @@
             }
           },
           "processing_seconds": 0.1878497179995975,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_165044_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_165044_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_165044_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_165044_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -164,12 +164,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.2233281339995301,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_165044_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_165044_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_165044_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_165044_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -220,13 +220,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.19656013299936603,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_165044_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_165044_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260723_170222_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_170222_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_170222_no_mask_merge_no_side_filter",
       "category": "clean",
       "component_count": 1,
       "component_areas": [
@@ -250,12 +250,12 @@
           ],
           "point_counts": null,
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_170222_no_mask_merge_no_side_filter/pca_result_offline.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_170222_no_mask_merge_no_side_filter/pca_result_offline.json"
         },
         "refine_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_170222_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_170222_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -321,12 +321,12 @@
             }
           },
           "processing_seconds": 0.16984649400001217,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_170222_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_170222_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_170222_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_170222_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -377,12 +377,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.22023378099947877,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_170222_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_170222_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_170222_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_170222_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -433,13 +433,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.1913835610002934,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_170222_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_170222_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260723_170323_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_170323_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_170323_live_no_mask_merge_no_side_filter",
       "category": "clean",
       "component_count": 1,
       "component_areas": [
@@ -469,12 +469,12 @@
             "sent_to_pca": 4218
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_170323_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_170323_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_170323_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_170323_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -540,12 +540,12 @@
             }
           },
           "processing_seconds": 0.15187863199935236,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_170323_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_170323_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_170323_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_170323_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -596,12 +596,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.18451537300006748,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_170323_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_170323_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_170323_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_170323_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -652,13 +652,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.15956254499997158,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_170323_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_170323_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_101803_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_101803_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_101803_live_no_mask_merge_no_side_filter",
       "category": "clean",
       "component_count": 1,
       "component_areas": [
@@ -688,12 +688,12 @@
             "sent_to_pca": 15523
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_101803_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_101803_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_101803_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_101803_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -759,12 +759,12 @@
             }
           },
           "processing_seconds": 0.17383472399978928,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_101803_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_101803_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_101803_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_101803_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -815,12 +815,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.2156505319999269,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_101803_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_101803_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_101803_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_101803_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -871,13 +871,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.19417035799961013,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_101803_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_101803_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_103142_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_103142_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_103142_live_no_mask_merge_no_side_filter",
       "category": "clean",
       "component_count": 1,
       "component_areas": [
@@ -907,12 +907,12 @@
             "sent_to_pca": 16353
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_103142_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_103142_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_103142_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_103142_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -978,12 +978,12 @@
             }
           },
           "processing_seconds": 0.1746158590003688,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_103142_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_103142_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_103142_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_103142_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1034,12 +1034,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.24904722500014032,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_103142_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_103142_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_103142_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_103142_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1090,13 +1090,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.19473117600045953,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_103142_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_103142_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_104121_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104121_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104121_live_no_mask_merge_no_side_filter",
       "category": "clean",
       "component_count": 1,
       "component_areas": [
@@ -1126,12 +1126,12 @@
             "sent_to_pca": 16017
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104121_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104121_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104121_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104121_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1197,12 +1197,12 @@
             }
           },
           "processing_seconds": 0.17713586100035172,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104121_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104121_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104121_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104121_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1253,12 +1253,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.22592663600062224,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104121_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104121_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104121_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104121_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1309,13 +1309,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.19617668699993374,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104121_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104121_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_104335_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104335_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104335_live_no_mask_merge_no_side_filter",
       "category": "clean",
       "component_count": 1,
       "component_areas": [
@@ -1345,12 +1345,12 @@
             "sent_to_pca": 15890
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104335_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104335_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104335_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104335_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1416,12 +1416,12 @@
             }
           },
           "processing_seconds": 0.17849861400009104,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104335_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104335_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104335_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104335_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1472,12 +1472,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.22245223399932001,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104335_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104335_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104335_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104335_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1528,13 +1528,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.1949979870005336,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104335_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104335_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_104438_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104438_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104438_live_no_mask_merge_no_side_filter",
       "category": "clean",
       "component_count": 1,
       "component_areas": [
@@ -1564,12 +1564,12 @@
             "sent_to_pca": 14221
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104438_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104438_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "よくわかる有限要素法",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104438_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104438_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1635,12 +1635,12 @@
             }
           },
           "processing_seconds": 0.18028416200013453,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104438_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104438_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "よくわかる有限要素法",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104438_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104438_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1691,12 +1691,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.2160107119998429,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104438_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104438_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "よくわかる有限要素法",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104438_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104438_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1747,13 +1747,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.19084115999976348,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104438_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104438_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_104541_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104541_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104541_live_no_mask_merge_no_side_filter",
       "category": "clean",
       "component_count": 1,
       "component_areas": [
@@ -1783,12 +1783,12 @@
             "sent_to_pca": 16726
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104541_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104541_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "コンピューターがネットと出会ったら",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104541_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104541_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1854,12 +1854,12 @@
             }
           },
           "processing_seconds": 0.17874107399984496,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104541_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104541_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "コンピューターがネットと出会ったら",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104541_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104541_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1910,12 +1910,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.2273979279998457,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104541_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104541_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "コンピューターがネットと出会ったら",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104541_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104541_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -1966,13 +1966,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.19689813700006198,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104541_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104541_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_104645_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104645_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104645_live_no_mask_merge_no_side_filter",
       "category": "clean",
       "component_count": 1,
       "component_areas": [
@@ -2002,12 +2002,12 @@
             "sent_to_pca": 16340
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104645_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104645_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "新版ロボットの力学と制御",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104645_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104645_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -2073,12 +2073,12 @@
             }
           },
           "processing_seconds": 0.17967439499989268,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104645_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104645_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "新版ロボットの力学と制御",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104645_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104645_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -2129,12 +2129,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.22462909899968508,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104645_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104645_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "新版ロボットの力学と制御",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104645_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104645_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -2185,13 +2185,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.19700305500009563,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104645_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104645_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_104756_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104756_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104756_live_no_mask_merge_no_side_filter",
       "category": "clean",
       "component_count": 1,
       "component_areas": [
@@ -2221,12 +2221,12 @@
             "sent_to_pca": 12577
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104756_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104756_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "入門ベイズ統計",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104756_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104756_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -2292,12 +2292,12 @@
             }
           },
           "processing_seconds": 0.17101335400002426,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104756_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104756_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "入門ベイズ統計",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104756_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104756_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -2348,12 +2348,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.20918841299953783,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104756_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104756_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "入門ベイズ統計",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104756_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104756_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -2404,13 +2404,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.1854292190000706,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104756_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104756_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_104906_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104906_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104906_live_no_mask_merge_no_side_filter",
       "category": "clean",
       "component_count": 1,
       "component_areas": [
@@ -2440,12 +2440,12 @@
             "sent_to_pca": 16321
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104906_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104906_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "電気推進ロケット入門",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104906_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104906_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -2511,12 +2511,12 @@
             }
           },
           "processing_seconds": 0.17889736100005393,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104906_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104906_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "電気推進ロケット入門",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104906_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104906_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -2567,12 +2567,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.2176044970001385,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104906_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104906_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "電気推進ロケット入門",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_104906_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_104906_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 1,
           "anchor_component_id": 1,
@@ -2623,13 +2623,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.19455954400018527,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104906_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_104906_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_124349_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_124349_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_124349_live_no_mask_merge_no_side_filter",
       "category": "noisy",
       "component_count": 7,
       "component_areas": [
@@ -2665,12 +2665,12 @@
             "sent_to_pca": 16548
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_124349_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_124349_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "電気推進ロケット入門",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_124349_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_124349_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 7,
           "anchor_component_id": 1,
@@ -2742,12 +2742,12 @@
             }
           },
           "processing_seconds": 0.22296657500010042,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_124349_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_124349_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "電気推進ロケット入門",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_124349_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_124349_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 7,
           "anchor_component_id": 1,
@@ -2804,12 +2804,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.2598921530006919,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_124349_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_124349_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "電気推進ロケット入門",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_124349_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_124349_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 7,
           "anchor_component_id": 1,
@@ -2866,13 +2866,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.23644911799965485,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_124349_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_124349_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_144704_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_144704_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_144704_live_no_mask_merge_no_side_filter",
       "category": "noisy",
       "component_count": 6,
       "component_areas": [
@@ -2907,12 +2907,12 @@
             "sent_to_pca": 18031
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_144704_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_144704_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "電気推進ロケット入門",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_144704_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_144704_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 6,
           "anchor_component_id": 1,
@@ -2983,12 +2983,12 @@
             }
           },
           "processing_seconds": 0.21801253699959489,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_144704_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_144704_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "電気推進ロケット入門",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_144704_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_144704_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 6,
           "anchor_component_id": 1,
@@ -3044,12 +3044,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.2607696160002888,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_144704_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_144704_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "電気推進ロケット入門",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_144704_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_144704_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 6,
           "anchor_component_id": 1,
@@ -3105,13 +3105,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.23953871500089008,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_144704_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_144704_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_155742_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_155742_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_155742_live_no_mask_merge_no_side_filter",
       "category": "noisy",
       "component_count": 6,
       "component_areas": [
@@ -3146,12 +3146,12 @@
             "sent_to_pca": 16919
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_155742_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_155742_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_155742_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_155742_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 6,
           "anchor_component_id": 1,
@@ -3222,12 +3222,12 @@
             }
           },
           "processing_seconds": 0.21510066100017866,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_155742_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_155742_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_155742_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_155742_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 6,
           "anchor_component_id": 1,
@@ -3283,12 +3283,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.2550676740002018,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_155742_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_155742_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_155742_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_155742_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 6,
           "anchor_component_id": 1,
@@ -3344,13 +3344,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.23497470100028295,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_155742_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_155742_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_130935_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_130935_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_130935_live_no_mask_merge_no_side_filter",
       "category": "noisy",
       "component_count": 4,
       "component_areas": [
@@ -3383,12 +3383,12 @@
             "sent_to_pca": 18999
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_130935_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_130935_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "電気推進ロケット入門",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_130935_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_130935_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 4,
           "anchor_component_id": 1,
@@ -3457,12 +3457,12 @@
             }
           },
           "processing_seconds": 0.2046335570003066,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_130935_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_130935_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "電気推進ロケット入門",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_130935_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_130935_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 4,
           "anchor_component_id": 1,
@@ -3516,12 +3516,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.25335626499963837,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_130935_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_130935_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "電気推進ロケット入門",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_130935_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_130935_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 4,
           "anchor_component_id": 1,
@@ -3575,13 +3575,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.2271597330000077,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_130935_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_130935_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_142735_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_142735_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_142735_live_no_mask_merge_no_side_filter",
       "category": "noisy",
       "component_count": 4,
       "component_areas": [
@@ -3614,12 +3614,12 @@
             "sent_to_pca": 13832
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_142735_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_142735_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_142735_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_142735_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 4,
           "anchor_component_id": 1,
@@ -3689,12 +3689,12 @@
             }
           },
           "processing_seconds": 0.19445204899966484,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_142735_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_142735_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_142735_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_142735_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 4,
           "anchor_component_id": 1,
@@ -3748,12 +3748,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.24085549500068737,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_142735_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_142735_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_142735_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_142735_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 4,
           "anchor_component_id": 1,
@@ -3808,13 +3808,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.21606723900004,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_142735_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_142735_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260723_182607_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_182607_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_182607_live_no_mask_merge_no_side_filter",
       "category": "noisy",
       "component_count": 2,
       "component_areas": [
@@ -3845,12 +3845,12 @@
             "sent_to_pca": 14242
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_182607_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_182607_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_182607_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_182607_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 2,
           "anchor_component_id": 1,
@@ -3917,12 +3917,12 @@
             }
           },
           "processing_seconds": 0.18223236999983783,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_182607_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_182607_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_182607_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_182607_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 2,
           "anchor_component_id": 1,
@@ -3974,12 +3974,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.2235777189998771,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_182607_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_182607_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260723_182607_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260723_182607_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 2,
           "anchor_component_id": 1,
@@ -4031,13 +4031,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.1989393049998398,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_182607_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260723_182607_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_143545_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_143545_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_143545_live_no_mask_merge_no_side_filter",
       "category": "noisy",
       "component_count": 2,
       "component_areas": [
@@ -4068,12 +4068,12 @@
             "sent_to_pca": 15100
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_143545_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_143545_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_143545_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_143545_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 2,
           "anchor_component_id": 1,
@@ -4141,12 +4141,12 @@
             }
           },
           "processing_seconds": 0.183746949000124,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_143545_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_143545_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_143545_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_143545_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 2,
           "anchor_component_id": 1,
@@ -4198,12 +4198,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.2252172230000724,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_143545_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_143545_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_143545_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_143545_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 2,
           "anchor_component_id": 1,
@@ -4256,13 +4256,13 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.19950873299967498,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_143545_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_143545_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     },
     {
       "case": "20260724_154852_live_no_mask_merge_no_side_filter",
-      "source_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_154852_live_no_mask_merge_no_side_filter",
+      "source_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_154852_live_no_mask_merge_no_side_filter",
       "category": "noisy",
       "component_count": 2,
       "component_areas": [
@@ -4293,12 +4293,12 @@
             "sent_to_pca": 17447
           },
           "processing_seconds": null,
-          "source": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_154852_live_no_mask_merge_no_side_filter/live_core_result.json"
+          "source": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_154852_live_no_mask_merge_no_side_filter/live_core_result.json"
         },
         "refine_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_154852_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_154852_live_no_mask_merge_no_side_filter",
           "mode": "refine_only",
           "raw_component_count": 2,
           "anchor_component_id": 1,
@@ -4365,12 +4365,12 @@
             }
           },
           "processing_seconds": 0.18980354999985138,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_154852_live_no_mask_merge_no_side_filter/refine_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_154852_live_no_mask_merge_no_side_filter/refine_only"
         },
         "median_flatten_only": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_154852_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_154852_live_no_mask_merge_no_side_filter",
           "mode": "median_flatten_only",
           "raw_component_count": 2,
           "anchor_component_id": 1,
@@ -4422,12 +4422,12 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.2334790229997452,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_154852_live_no_mask_merge_no_side_filter/median_flatten_only"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_154852_live_no_mask_merge_no_side_filter/median_flatten_only"
         },
         "refine_and_median_flatten": {
           "success": true,
           "query": "簡単実践ロボットシミュレーション",
-          "source_case": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/20260724_154852_live_no_mask_merge_no_side_filter",
+          "source_case": "/home/catheter/pro_book/pro_hand_book_python/captures/20260724_154852_live_no_mask_merge_no_side_filter",
           "mode": "refine_and_median_flatten",
           "raw_component_count": 2,
           "anchor_component_id": 1,
@@ -4479,7 +4479,7 @@
             "fallback_reason": null
           },
           "processing_seconds": 0.2078448849997585,
-          "output_dir": "/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_154852_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
+          "output_dir": "/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/tests/outputs/refined_median_depth_saved_cases/20260724_154852_live_no_mask_merge_no_side_filter/refine_and_median_flatten"
         }
       }
     }

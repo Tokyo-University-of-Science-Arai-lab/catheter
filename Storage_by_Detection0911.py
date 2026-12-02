@@ -31,7 +31,7 @@ from Dynamixel_win_pro_hand_book.spacer_virtual_tcp import (
 
 
 STORAGE_CAPTURE_ROOT = Path(
-    "/home/book/pro_book_SAM3/pro_hand_book_python/captures/strage"
+    "/home/catheter/pro_book/pro_hand_book_python/captures/strage"
 )
 STORAGE_RECOGNITION_TIMING_CSV = (
     STORAGE_CAPTURE_ROOT / "storage_recognition_timing.csv"

@@ -15,7 +15,7 @@ shelf_id を変えたいだけならこのファイルの SHELF_ID を上書き�
 （None のままなら yaml の shelf_id を使う）。
 """
 import sys
-sys.path.append("/home/book/pro_book_SAM3/pro_hand_book_python")
+sys.path.append("/home/catheter/pro_book/pro_hand_book_python")
 
 import time
 from pathlib import Path

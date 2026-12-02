@@ -1,0 +1,65 @@
+[ 
+  {
+    "book_name": "妖怪大戦争",
+    "display_name": "角川文庫",
+    "SPEC_1": "荒俣宏",
+    "SPEC_2": "",
+    "ISBN_number": "4041690382",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  },
+  {
+    "book_name": "御留山",
+    "display_name": "文春文庫",
+    "SPEC_1": "佐伯泰英",
+    "SPEC_2": "",
+    "ISBN_number": "9784167919146",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  },  
+  {
+    "book_name": "ぼくらの魔女戦記",
+    "display_name": "角川文庫",
+    "SPEC_1": "宗田 理",
+    "SPEC_2": "",
+    "ISBN_number": "9784041602539",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  },  
+  {
+    "book_name": "",
+    "display_name": "",
+    "SPEC_1": "",
+    "SPEC_2": "",
+    "ISBN_number": "",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  },  
+  {
+    "book_name": "",
+    "display_name": "",
+    "SPEC_1": "",
+    "SPEC_2": "",
+    "ISBN_number": "",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  }, 
+  {
+    "book_name": "",
+    "display_name": "",
+    "SPEC_1": "",
+    "SPEC_2": "",
+    "ISBN_number": "",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  }, 
+  {
+    "book_name": "",
+    "display_name": "",
+    "SPEC_1": "",
+    "SPEC_2": "",
+    "ISBN_number": "",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  },  
+]

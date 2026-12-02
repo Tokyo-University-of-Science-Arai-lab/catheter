@@ -33,7 +33,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 HEADERS = [
-    "認識した順番", "画像", "query(book_name)", "display_name",
+    "認識した順番", "画像", "query(book_name)", "spec_2(巻数)", "display_name",
     "目視確認(T/F)", "対応付け結果", "該当なしの理由", "足切りスコア(しきい値未満)",
     "スコア(合計)",
     "REFスコア", "display_nameスコア", "日付スコア", "spec_1スコア", "spec_2スコア",
@@ -42,7 +42,7 @@ HEADERS = [
     "画像ファイル名", "メモ",
 ]
 COLUMN_WIDTHS = {
-    "認識した順番": 12, "画像": 10, "query(book_name)": 18, "display_name": 26,
+    "認識した順番": 12, "画像": 10, "query(book_name)": 18, "spec_2(巻数)": 12, "display_name": 26,
     "目視確認(T/F)": 14, "対応付け結果": 14, "該当なしの理由": 26,
     "足切りスコア(しきい値未満)": 18,
     "スコア(合計)": 12,
@@ -199,12 +199,17 @@ def build_report(result_dir: Path) -> None:
         for a in debug["all_assignments"]:
             order += 1
             name = a["book_name"] or a["display_name"] or "item"
-            src_img = shot_dir / "images" / f"{safe_name(name)}.png"
+            # 2026-10-29修正: multikey_matcher._save_all_perkey_overlaysの出力ファイル名と
+            # 揃える。タイトルだけだと同タイトル別巻が同じファイル名で上書きされるため、
+            # SPEC_2(巻数等)があれば連結して一意にしている。
+            spec_2 = a.get("spec_2") or ""
+            disambig_name = f"{name}_{spec_2}" if spec_2 else name
+            src_img = shot_dir / "images" / f"{safe_name(disambig_name)}.png"
             img_filename = ""
             if src_img.exists():
                 # <画像番号>-<認識した順番>-<品目名>.png (2026-09-29、ユーザー要望)。
                 # 認識した順番(order)はこの関数内で全画像を通して振っている連番。
-                img_filename = f"{shot_dir.name}-{order}-{safe_name(name)}.png"
+                img_filename = f"{shot_dir.name}-{order}-{safe_name(disambig_name)}.png"
                 shutil.copyfile(src_img, images_dir / img_filename)
             else:
                 print(f"⚠ 品目ごとの画像が見つかりません: {src_img}")
@@ -212,6 +217,7 @@ def build_report(result_dir: Path) -> None:
                 "順番": order,
                 "画像": shot_dir.name,
                 "query": a["book_name"],
+                "spec_2": spec_2,
                 "display_name": a["display_name"],
                 "対応付け結果": a["assigned_mask"] or "該当なし",
                 "score": a["score"],
@@ -265,7 +271,7 @@ def build_report(result_dir: Path) -> None:
         bk = r["by_key"]
         prev = existing_review.get((r["画像"], r["query"]), {})
         ws.append([
-            r["順番"], r["画像"], r["query"], r["display_name"],
+            r["順番"], r["画像"], r["query"], r["spec_2"], r["display_name"],
             prev.get("tf", ""), r["対応付け結果"], r["absent_reason"], r["threshold_score"],
             r["score"],
             bk.get("ref"), bk.get("display_name"), bk.get("date"), bk.get("spec_1"), bk.get("spec_2"),

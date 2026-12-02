@@ -59,7 +59,7 @@ LEFT_BOOK_TILTED_REACH_PITCH_DEG = 10.0
 RIGHT_TILTED_RETURN_Y_MM = -40.0
 
 # Capture / recognition sequence
-STORAGE_CAPTURE_ROOT = Path('/home/book/pro_book_SAM3/pro_hand_book_python/captures/strage')
+STORAGE_CAPTURE_ROOT = Path('/home/catheter/pro_book/pro_hand_book_python/captures/strage')
 AUTO_RUN = True
 STORAGE_TARGET_3D_MODE = os.environ.get('STORAGE_TARGET_3D_MODE', 'depth_ref').strip().lower()
 if STORAGE_TARGET_3D_MODE not in {'depth_ref', 'ransac_plane'}:

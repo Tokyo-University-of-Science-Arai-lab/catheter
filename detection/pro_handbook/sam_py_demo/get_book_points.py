@@ -37,7 +37,7 @@ import os
 import sys
 import csv
 from .OCR.only_one import find_similar_books
-from catheter.scripts.multikey_matcher import match_text_to_mask_main
+from catheter.multikey_matcher import match_text_to_mask_main
 from .infer_for_storage import SamConfig, SamBatchInfer_storage, StageSaveCfg
 from modules.overlay_io import _render_overlay_bgr, _save_points_and_overlay
 from modules.pointcloud_utils import masked_depth_to_points, save_ply_ascii
@@ -439,6 +439,30 @@ def save_masked_and_cropped(
         return depth_masked, info
     return depth_masked  # ここで外れ値除去済みの depth を返す
 
+def depth_filter_like_viewer(raw_depth_frame: rs.depth_frame) -> rs.depth_frame:
+    """
+    rs-viewer に近いフィルタ処理。
+    2026-10-22: マージ時に本ファイルから抜け落ちていたため、
+    get_book_points_revised.py等の同一実装から復元。
+    """
+    spat = rs.spatial_filter()
+    spat.set_option(rs.option.filter_magnitude, 2.0)
+    spat.set_option(rs.option.filter_smooth_alpha, 0.5)
+    spat.set_option(rs.option.filter_smooth_delta, 20.0)
+
+    hole_fill = rs.hole_filling_filter()
+
+    depth_to_disparity = rs.disparity_transform(True)
+    disparity_to_depth = rs.disparity_transform(False)
+
+    # viewer準拠: decimation は RGB 解像とズレる危険があるのでスキップ
+    filtered = depth_to_disparity.process(raw_depth_frame)
+    filtered = spat.process(filtered)
+    filtered = disparity_to_depth.process(filtered)
+    filtered = hole_fill.process(filtered)
+    return filtered.as_depth_frame()
+
+
 def capture_one_shot(pipe, cfg, align, shot_dir, *, stem: str, color_only: bool = False):
     profile = pipe.start(cfg)
 
@@ -504,7 +528,7 @@ def _build_offline_ocr_env():
     # PaddleOCR側が親プロセスのCUDA/cuBLASを拾って不安定になるのを避ける．
     env.pop("LD_LIBRARY_PATH", None)
     env["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
-    env["PADDLE_PDX_LOCAL_FONT_FILE_PATH"] = "/home/book/.paddlex/fonts/simfang.ttf"
+    env["PADDLE_PDX_LOCAL_FONT_FILE_PATH"] = "/home/catheter/.paddlex/fonts/simfang.ttf"
     env["CUDA_VISIBLE_DEVICES"] = "0"
     return env
 
@@ -851,7 +875,7 @@ def _build_offline_ocr_env():
     env.pop("LD_LIBRARY_PATH", None)
     env["DISABLE_MODEL_SOURCE_CHECK"] = "True"
     env["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
-    env["PADDLE_PDX_LOCAL_FONT_FILE_PATH"] = "/home/book/.paddlex/fonts/simfang.ttf"
+    env["PADDLE_PDX_LOCAL_FONT_FILE_PATH"] = "/home/catheter/.paddlex/fonts/simfang.ttf"
     env["CUDA_VISIBLE_DEVICES"] = "0"
     return env
 
@@ -1087,6 +1111,26 @@ def estimate_book_width_from_filtered_mask_axis(
         return None, info
 
     return width_m, info
+
+
+def _polygon_overlap_ratio_with_mask(poly: np.ndarray, mask01: np.ndarray) -> float:
+    """
+    OCR polygon が選択SAMマスクとどの程度重なっているかを返す。
+    2026-10-22: マージ時に本ファイルから抜け落ちていたため、
+    get_book_points_revised.py等の同一実装から復元。
+    """
+    poly = _poly_from_any(poly)
+    if poly is None:
+        return 0.0
+    h, w = mask01.shape[:2]
+    canvas = np.zeros((h, w), dtype=np.uint8)
+    pts = np.round(poly).astype(np.int32).reshape(-1, 1, 2)
+    cv2.fillPoly(canvas, [pts], 1)
+    area = int(canvas.sum())
+    if area <= 0:
+        return 0.0
+    overlap = int(((canvas > 0) & (mask01 > 0)).sum())
+    return float(overlap / area)
 
 
 def _load_best_ocr_polygon_for_mask(
@@ -10854,8 +10898,8 @@ def run_capture_and_pca(
     height: int = 720,
     fps: int = 6,
     sam_device: str = "gpu",
-    encoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
-    decoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
+    encoder_path: str = "/home/catheter/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
+    decoder_path: str = "/home/catheter/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
     interactive: bool = True,
     use_persistent_runtime: bool = True,
     sam_pts_side: tuple[int, int] = (32, 8),
@@ -10931,8 +10975,8 @@ def run_capture_and_pca_offline(
     query: str,
     shot_dir: str | Path,
     sam_device: str = "gpu",
-    encoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
-    decoder_path: str = "/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
+    encoder_path: str = "/home/catheter/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
+    decoder_path: str = "/home/catheter/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
     interactive: bool = True,
     use_persistent_runtime: bool = True,
     sam_pts_side: tuple[int, int] = (32, 8),
@@ -11093,11 +11137,11 @@ def main():
 #     ap.add_argument("--sam_device", choices=["gpu", "cpu", "auto"], default="gpu")
 #     ap.add_argument(
 #         "--encoder",
-#         default="/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
+#         default="/home/catheter/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.encoder.onnx",
 #     )
 #     ap.add_argument(
 #         "--decoder",
-#         default="/home/book/pro_book_SAM3/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
+#         default="/home/catheter/pro_book/pro_hand_book_python/models/sam_vit_h_4b8939.decoder.onnx",
 #     )
 #     args = ap.parse_args()
 

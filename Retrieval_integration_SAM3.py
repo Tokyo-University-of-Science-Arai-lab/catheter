@@ -40,6 +40,9 @@ from rclpy.qos import (QoSProfile,ReliabilityPolicy,DurabilityPolicy)
 SCRIPT_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = SCRIPT_DIR / "Retrieval_integration.yaml"
 
+# 認識位置からあえてY方向にずらす量[mm](実験用)
+RECOGNITION_Y_OFFSET_MM = 3.0
+
 # =========================================================
 # 自動復帰用JSON保存ディレクトリ
 # =========================================================
@@ -955,18 +958,25 @@ def main_sequence(  # pyright: ignore[reportGeneralTypeIssues]
     try:
         print('start sequence')
         waypoint_node.reset()
-        # ==============================
-        # shelf_id 受信待ち
-        # ==============================
-        node.get_logger().info("Waiting for /shelf_id ...")
+        # ==================================================
+        # 書架情報はmaster JSONのbookshelf_IDから直接解決する。
+        # /shelf_id は待たない(Retrieval_integration_from_capture_roop.py と同じ方式)。
+        # ==================================================
+        (
+            side,
+            height,
+            tcp_offset,
+        ) = shelf_manager.resolve_shelf_id(
+            bookshelf_ID
+        )
 
-        while rclpy.ok() and not shelf_manager.is_received():
-            executor.spin_once(timeout_sec=0.1)
+        shelf_id = bookshelf_ID
 
-        side = shelf_manager.get_side()
-        height = shelf_manager.get_height()
-        shelf_id = shelf_manager.get_shelf_id()
-        tcp_offset = shelf_manager.get_tcp_z_offset()
+        node.get_logger().info(
+            "[SHELF] "
+            f"id={shelf_id}, side={side}, "
+            f"height={height:.1f} mm, tcp_offset={tcp_offset:.1f} mm"
+        )
 
         def on_abnormal(msg):
             # Some motion errors can call the callback more than once.
@@ -1068,7 +1078,7 @@ def main_sequence(  # pyright: ignore[reportGeneralTypeIssues]
 
         # デバッグ上書き回避したいならサブディレクトリを毎回作るのがおすすめ
         # 例: bar_dir / time.strftime("%Y%m%d_%H%M%S")
-        bar_dir = Path("/home/book/pro_book_SAM3/pro_hand_book_python/captures/bookshelf_barcode")
+        bar_dir = Path("/home/catheter/pro_book/pro_hand_book_python/captures/bookshelf_barcode")
         bar_dir.mkdir(parents=True, exist_ok=True)
 
         detected2 = False
@@ -1129,10 +1139,20 @@ def main_sequence(  # pyright: ignore[reportGeneralTypeIssues]
 
             # ==========================================
             # 通常起動
+            # /navigation_goal_final は待たない。shelf情報は既に
+            # 解決済みなので、waypoint_node.shelf_manager に直接
+            # 設定してから trigger_goal() を呼び、waypoint再生を
+            # 直接起動する（ShelfIDManager.set_from_stringはトピック
+            # 受信不要で設定するための既存メソッド）。
             # ==========================================
+            waypoint_node.shelf_manager.set_from_string(
+                bookshelf_ID
+            )
+            waypoint_node.trigger_goal()
+
             node.get_logger().info(
-                "Waiting for manual "
-                "/navigation_goal_final"
+                "Waypoint playback triggered directly "
+                "(no /navigation_goal_final needed)"
             )
 
             while (
@@ -1680,6 +1700,9 @@ def main_sequence(  # pyright: ignore[reportGeneralTypeIssues]
                         p_max,
                     )
 
+                    # 認識位置からあえてY方向に固定量ずらす(実験用)
+                    p_robot_mm[1] += RECOGNITION_Y_OFFSET_MM
+
                 # 最初に認識成功したときの本のロボット座標Yを保存
                 if first_recognition_robot_y_mm is None:
                     first_recognition_robot_y_mm = float(
@@ -1752,6 +1775,10 @@ def main_sequence(  # pyright: ignore[reportGeneralTypeIssues]
                 if set_retrieval_stage(
                     "BOOK_POSITIONING"
                 ):
+
+                    # アームが対象に近づく前に、ハンドを安全な幅まで
+                    # 閉じておく(fixed_insert_grasp.pyと同じ安全対策)。
+                    HandMotors_retrieval.grasp()
 
                     safe_motion(
                         lambda: arm.move_to_target_xyz_and_roll(
@@ -2573,209 +2600,22 @@ def main_sequence(  # pyright: ignore[reportGeneralTypeIssues]
 
                 successful_insert_attempt = insert_attempt
                 break
-            # ==========================
-            # リニアリフトを収納高さへ移動
-            # ==========================
-            tp.publish_target_mm(
-                config["linear_lift"]["move_to_container"]
-            )
-            rclpy.spin_once(tp, timeout_sec=0.1)
 
             # ==========================
-            # 収納へ向かう関節姿勢へ移動
+            # 引き抜いたその場でハンドを解除し、
+            # コンテナへの運搬(リフト移動・関節姿勢移動・
+            # バーコード照合・Move_to_Container)は行わない。
+            # (2026-11-25 変更)
             # ==========================
-            if side == "right":
-                target_joint_deg = [
-                    85.8,
-                    -56.0,
-                    173.0,
-                    61.5,
-                    100.1,
-                    7.2,
-                    41.7,
-                ]
+            HandMotors_retrieval.open_until_full()
 
-                target_joint_rad = np.radians(
-                    target_joint_deg
-                ).tolist()
-
-                joint_velocity, joint_acceleration = (
-                    get_container_joint_motion_params(
-                        height
-                    )
-                )
-
-                safe_motion(
-                    lambda: arm.moveJ(
-                        target_joint_rad,
-                        velocity=joint_velocity,
-                        acceleration=joint_acceleration,
-                        asynchronous=True,
-                    ),
-                    monitor,
-                    "right_container_joint_pose",
-                )
-
-            else:
-                # 左側用の姿勢は未作成なので、現在は何もしない
-                print(
-                    "[MOVE TO CONTAINER POSE] "
-                    "左側用の関節姿勢は未設定のため、移動しません"
-                )
-                pass
-
-
-            # ==========================
-            # 書籍バーコード認識結果保存先
-            #
-            # captures/日付/book_barcode/
-            # ==========================
-            book_barcode_shot_dir = (
-                Path(shot_dir)
-                / "book_barcode"
-            )
-
-            book_barcode_shot_dir.mkdir(
-                parents=True,
-                exist_ok=True,
-            )
-
-            print(
-                "[BOOK BARCODE] "
-                f"shot_dir={book_barcode_shot_dir}"
-            )
-
-            barcode_status, container_side = (
-                book_barcode_sequence(
-                    barcode_number_input=barcode_number,
-                    shot_dir=book_barcode_shot_dir,
-                    arm=arm,
-                    lift_height_mm=height,
-                    stage_callback=set_retrieval_stage,
-                )
-            )
-            # 正しいバーコードと一致した場合だけTrue
-            barcode_result = (
-                barcode_status == "success"
-            )
-
-
-            # ==========================
-            # バーコード認識結果のログ
-            # ==========================
-            if barcode_status == "success":
-                node.get_logger().info(
-                    "[book barcode] success: "
-                    "target barcode confirmed"
-                )
-
-            elif barcode_status == "wrong_barcode":
-                node.get_logger().warn(
-                    "[book barcode] wrong_barcode: "
-                    "detected barcode does not match target "
-                    "-> continue to container"
-                )
-
-            elif barcode_status == "no_barcode":
-                node.get_logger().warn(
-                    "[book barcode] no_barcode: "
-                    "barcode was not detected "
-                    "-> continue to container"
-                )
-
-            elif barcode_status == "error":
-                node.get_logger().error(
-                    "[book barcode] error: "
-                    "barcode processing failed"
-                )
-
-            else:
-                node.get_logger().error(
-                    f"[book barcode] unknown status: "
-                    f"{barcode_status!r}"
-                )
-
+            barcode_result = False
+            container_full = False
 
             node.get_logger().info(
-                f"[book barcode] container side: "
-                f"{container_side}"
-            )
-
-
-            # ==================================================
-            # コンテナ収納
-            #
-            # Move_to_Containerから
-            #   HandMotors_retrieval
-            #   container_full
-            # の2つを受け取る
-            # ==================================================
-            container_result = []
-
-            def move_to_container_with_handmotor():
-
-                result = Move_to_Container(
-                    book_width_offset,
-                    book_width,
-                    arm,
-                    waypoint_node,
-                    HandMotors_retrieval,
-                    stage_callback=set_retrieval_stage,
-                )
-
-                container_result.append(result)
-
-
-            safe_motion(
-                move_to_container_with_handmotor,
-                monitor,
-                "Move_to_container",
-            )
-
-
-            # ==================================================
-            # Move_to_Containerの戻り値確認
-            # ==================================================
-            if not container_result:
-                raise RuntimeError(
-                    "Move_to_Container did not return result"
-                )
-
-            if container_result[0] is None:
-                raise RuntimeError(
-                    "Move_to_Container returned None"
-                )
-
-
-            # ==================================================
-            # 最新のDynamixelと満杯フラグを取得
-            # ==================================================
-            (
-                HandMotors_retrieval,
-                container_full,
-            ) = container_result[0]
-
-
-            if HandMotors_retrieval is None:
-                raise RuntimeError(
-                    "Move_to_Container returned None "
-                    "for HandMotors_retrieval"
-                )
-
-
-            print(
-                "[DXL MAIN] "
-                "HandMotors_retrieval updated after "
-                "Move_to_Container"
-            )
-
-            print(
-                "[CONTAINER] "
-                f"container_full={container_full}"
-            )
-
-            node.get_logger().info(
-                "Move_to_Container succeeded"
+                "[HAND RELEASE] "
+                "released at retrieval position "
+                "(container transport skipped)"
             )
 
         except EOFError:
@@ -2853,7 +2693,7 @@ def main_sequence(  # pyright: ignore[reportGeneralTypeIssues]
         
         waypoint_node.reset()
         waypoint_node.play_direct(
-            "/home/book/pro_book_SAM3/pro_hand_book_python/ros2_ws/src/xarm7_teaching/config/init.yaml"
+            "/home/catheter/pro_book/pro_hand_book_python/ros2_ws/src/xarm7_teaching/config/init.yaml"
         )
 
 
@@ -2898,7 +2738,7 @@ def main_sequence(  # pyright: ignore[reportGeneralTypeIssues]
             f"recognition_retry_count="
             f"{max(0, successful_recognition_attempt - 1)}; "
             f"barcode_result={barcode_result}; "
-            "barcode_bypass=true"
+            "container_transport=skipped"
         )
         write_log(
             config=config,
@@ -3689,7 +3529,7 @@ def main():
         waypoint_node.reset()
 
         waypoint_node.play_direct(
-            "/home/book/pro_book_SAM3/"
+            "/home/catheter/pro_book/"
             "pro_hand_book_python/"
             "ros2_ws/src/xarm7_teaching/"
             "config/init.yaml"
@@ -3961,6 +3801,13 @@ def main():
                 )
                 break
 
+            # ==============================================
+            # 次の箱へ進む前にEnterで一時停止
+            # ==============================================
+            input(
+                "次の箱を取り出します。"
+                "Enter を押してください: "
+            )
 
             # ==================================================
             # コンテナ満杯

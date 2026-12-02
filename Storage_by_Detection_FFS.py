@@ -20,7 +20,7 @@ import numpy as np
 
 
 STORAGE_CAPTURE_ROOT = Path(
-    "/home/book/pro_book_SAM3/pro_hand_book_python/captures/strage"
+    "/home/catheter/pro_book/pro_hand_book_python/captures/strage"
 )
 
 # Default experiment mode: no Enter/Ctrl+D confirmation and no recognition

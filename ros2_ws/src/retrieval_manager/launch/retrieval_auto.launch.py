@@ -23,17 +23,17 @@ def generate_launch_description():
             "-lc",
             (
                 "exec "
-                "/home/book/pro_book_SAM3/pro_hand_book_python/"
+                "/home/catheter/pro_book/pro_hand_book_python/"
                 ".pro_hand_book_fixed/bin/python3 "
                 "-u "
-                "/home/book/pro_book_SAM3/pro_hand_book_python/"
+                "/home/catheter/pro_book/pro_hand_book_python/"
                 "Retrieval_integration_SAM3.py "
                 "< /dev/tty"
             ),
         ],
 
         cwd=(
-            "/home/book/pro_book_SAM3/"
+            "/home/catheter/pro_book/"
             "pro_hand_book_python"
         ),
 
@@ -51,7 +51,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "config_path",
             default_value=(
-                "/home/book/pro_book_SAM3/pro_hand_book_python/"
+                "/home/catheter/pro_book/pro_hand_book_python/"
                 "Retrieval_integration.yaml"
             ),
             description="Path to Retrieval_integration.yaml",

@@ -67,7 +67,7 @@ from std_msgs.msg import Bool
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-CONFIG_PATH = "/home/book/pro_book_SAM3/pro_hand_book_python/Retrieval_integration.yaml"
+CONFIG_PATH = "/home/catheter/pro_book/pro_hand_book_python/Retrieval_integration.yaml"
 
 # J1電流閾値を検知した場合の最大試行回数（初回を含む）
 # 4回すべて失敗した場合は、その本を失敗扱いにして次の本へ進む。

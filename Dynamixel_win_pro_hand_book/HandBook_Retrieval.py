@@ -60,6 +60,7 @@ GRIPPER_FULL_OPEN = (
     cfg.pos.gripper.range
     + GRIPPER_CLOSE
     + GRIPPER_BL
+    - 500
 )
 GRIPPER_ROT_GAIN = cfg.cont_gain.gripper.pos_cont
 GRIPPER_THETA_0 = cfg.pos.gripper.theta_zero
@@ -67,6 +68,12 @@ GRIPPER_R2S = cfg.pos.gripper.rad_to_step
 GRIPPER_GR = cfg.pos.gripper.gear_ratio
 GRIPPER_CALIB_A = cfg.pos.gripper.calib_width_a
 GRIPPER_CALIB_B = cfg.pos.gripper.calib_width_b
+
+# grasp()が現在位置から閉じ方向へ押し込む量。ハード側の個体差・経年変化で
+# pos.gripper.close(エンコーダ基準)がずれやすいため、grasp()はこの絶対値には
+# 依存せず、現在位置からこれだけ閉じ方向へ離れた(=実質到達不可能な)値を
+# 目標にして、停止判定は速度(VELOCITY_THRESHOLD)だけで行う。
+GRIPPER_CLOSE_DRIVE_MARGIN = cfg.pos.gripper.margin
 
 VELOCITY_THRESHOLD = cfg.thresh.vel
 POSITION_THRESHOLD = cfg.thresh.pos
@@ -436,12 +443,12 @@ DXL_USB_DEVICE_REAPPEAR_TIMEOUT_SEC = 8.0
 USBDEVFS_RESET_IOCTL = 0x5514
 
 
-def _dynamixel_bus_targets() -> tuple[tuple[str, int], ...]:
-    """復旧確認対象のDynamixel名とIDを返す。"""
+def _dynamixel_bus_targets() -> tuple[tuple[str, int], ...]: 
+
     return (
         ("GRIPPER", GRIPPER_ID),
         ("SP_ROT", SP_ROT_ID),
-        ("SP_LIN", SP_LIN_ID),
+        #("SP_LIN", SP_LIN_ID)は後で戻す
     )
 
 
@@ -1575,6 +1582,11 @@ def grasp(
     """
     グリッパを閉じ、速度停止を検出したら把持完了とする。
 
+    ハード側の個体差・経年変化でpos.gripper.close(エンコーダ基準)が
+    ずれやすいため、GRIPPER_CLOSEの絶対値には依存しない。現在位置から
+    GRIPPER_CLOSE_DRIVE_MARGIN分だけ閉じ方向へ離れた(実質到達不可能な)
+    値を目標にし、停止判定は速度(VELOCITY_THRESHOLD)だけで行う。
+
     通信量削減:
     - 把持監視中は read_velocity() だけを行う
     - 50 ms間隔で監視する
@@ -1598,11 +1610,24 @@ def grasp(
 
         print("grasping object until detection")
 
+        current_position = _dxl_retry(
+            "read_position(grasp_start)",
+            lambda: dxl.read_position(
+                GRIPPER_ID
+            ),
+            dxl=dxl,
+        )
+
+        drive_target = (
+            int(current_position)
+            - GRIPPER_CLOSE_DRIVE_MARGIN
+        )
+
         _dxl_retry(
             "write_position(grasp)",
             lambda: dxl.write_position(
                 GRIPPER_ID,
-                GRIPPER_CLOSE,
+                drive_target,
             ),
             dxl=dxl,
         )
@@ -1688,7 +1713,7 @@ def grasp(
 def open_until_full(
     dxl: Dynamixel,
     asynchronous: bool = False,
-    timeout_sec: float = 3.0,
+    timeout_sec: float = 1.0,
     worker_mode: bool = False,
 ) -> Dynamixel:
     """
@@ -1884,7 +1909,7 @@ def _cleanup_dynamixel(dxl: Dynamixel | None) -> None:
 if __name__ == "__main__":
     # 単体実行。GRIPPERは既存grasp()をそのまま使用する。
     # SP_LINは以前部品が外れたため、まず False でGRIPPER単体を確認。
-    ENABLE_SP_LIN_STOP_TEST = True
+    ENABLE_SP_LIN_STOP_TEST = False
 
     hand_motors: Dynamixel | None = None
     try:

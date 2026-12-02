@@ -3,7 +3,7 @@
 # xarm7 モジュールのパスを明示的に追加（最重要）
 # ==========================
 import sys
-sys.path.append("/home/book/pro_book_SAM3/pro_hand_book_python")
+sys.path.append("/home/catheter/pro_book/pro_hand_book_python")
 
 # ==========================
 # 通常import
@@ -26,7 +26,7 @@ from xarm7.control.xarm7 import XArm7
 XARM_HOST = "192.168.2.197"
 
 BASE_DIR = os.path.expanduser(
-    "~/pro_book_SAM3/pro_hand_book_python/ros2_ws/src/xarm7_teaching/config"
+    "~/pro_book/pro_hand_book_python/ros2_ws/src/xarm7_teaching/config"
 )
 
 # ==========================

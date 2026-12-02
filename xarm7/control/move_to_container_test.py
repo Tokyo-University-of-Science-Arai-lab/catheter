@@ -24,7 +24,7 @@ CONTAINER_TILT_DEG = 13.0
 CONTAINER_FULL_WIDTH_MM = 320.0
 
 CONFIG_DIR = (
-    "/home/book/pro_book_SAM3/pro_hand_book_python/"
+    "/home/catheter/pro_book/pro_hand_book_python/"
     "ros2_ws/src/xarm7_teaching/config/"
 )
 

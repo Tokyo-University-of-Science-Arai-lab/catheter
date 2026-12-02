@@ -191,3 +191,7 @@ captures_oldPC/captures.7z
 # (git add -A 等で未追跡28万ファイル/175GBが走査され極端に遅くなるため、2026-12-02追加)
 reco/
 detection/pro_handbook/sam3_runtime/.micromamba/
+
+# アノテーション用の撮影データ(深度npy・RGB、約200MB)は追跡対象外 (2026-12-02追加)
+anno-catheter/
+used_Color.png

@@ -3,11 +3,11 @@ import os
 import sys
 
 sys.path.append(
-    "/home/book/pro_book_SAM3/pro_hand_book_python"
+    "/home/catheter/pro_book/pro_hand_book_python"
 )
 
 sys.path.append(
-    "/home/book/pro_book_SAM3/pro_hand_book_python/"
+    "/home/catheter/pro_book/pro_hand_book_python/"
     "ros2_ws/src/xarm7_teaching/src"
 )
 
@@ -56,7 +56,7 @@ BOOK_BARCODE_2 = [
 ]
 
 CONFIG_DIR = Path(
-    "/home/book/pro_book_SAM3/pro_hand_book_python/"
+    "/home/catheter/pro_book/pro_hand_book_python/"
     "ros2_ws/src/xarm7_teaching/config"
 )
 

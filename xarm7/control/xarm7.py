@@ -192,9 +192,9 @@ J_ACC_1 = 2.0
 # defined position for retrieval
 SECOND_POSE_DX = 177.5
 #SECOND_POSE_DX = 227.5
-INSERT_DX = 90.0
+INSERT_DX = 170.0
 INSERT_DZ = 70.0
-RETRIEVAL_DX = SECOND_POSE_DX + INSERT_DX 
+RETRIEVAL_DX = SECOND_POSE_DX + INSERT_DX + 50
 PASS_POLL_DY = 500.0
 PASS_POLL_DX = -60.0
 SECOND_POSE_OFFSETT = 72
@@ -223,7 +223,7 @@ class JointCurrentLogger:
     """
 
     SUMMARY_PATH = (
-        "/home/book/pro_book_SAM3/pro_hand_book_python/captures/"
+        "/home/catheter/pro_book/pro_hand_book_python/captures/"
         "joint_current_summary.csv"
     )
 
@@ -668,7 +668,7 @@ class XArm7:
         y = p_robot_mm[1]
         right = 1
         left = -1
-        x_offset_mm = -8
+        x_offset_mm = -25 #-8
 
         if side == "right":
             roll_micro_calib_mm = 1.5 * max(0.7, abs(d_roll_rad) / np.deg2rad(60))
@@ -686,7 +686,7 @@ class XArm7:
             
         elif side == "left":
             x_offset_mm *= left
-            y_offset_mm = 0
+            y_offset_mm = -2 #0
         else:
             raise ValueError("side must be 'right' or 'left'")
 
@@ -917,7 +917,7 @@ class XArm7:
             # サマリーCSVへ追記
             # ==================================================
             summary_path = _Path(
-                "/home/book/pro_book_SAM3/pro_hand_book_python/captures/j1_current_summary.csv"
+                "/home/catheter/pro_book/pro_hand_book_python/captures/j1_current_summary.csv"
             )
             summary_path.parent.mkdir(parents=True, exist_ok=True)
             summary_exists = summary_path.exists()
