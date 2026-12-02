@@ -1,6 +1,11 @@
 robot:
   xarm:
-    host: 192.168.2.197
+    host: 192.168.2.221  # カテーテル用 (書籍用は 192.168.2.197)
+
+# 棚ID（トピックパブリッシュ不要）
+# 書式: "棚番号-列番号-段番号-位置番号"  例: "2-5-1-1"
+# 空欄にすると /shelf_id トピック受信待ちに戻る
+shelf_id: "2-5-1-1"
 
 books:
   master_file: /home/catheter/pro_book/tracking-test/master_json/master_catheter_0911.json  # カテーテル用 (書籍用は master_SI_2026.json) # #/home/catheter/pro_book/tracking-test/master_json/master_2go.json #master_20260216.json #/home/catheter/pro_book/tracking-test/master_json/master_20260216_30.json #master_20260225_tohan.json
@@ -27,7 +32,7 @@ paths:
   log:
     retrieval: /home/catheter/pro_book/tracking-test/captures/retrieval_log.ods
 # ---------------- 通信設定 ----------------
-target_ip: "192.168.1.32" #"192.168.1.32" "192.168.0.200"
+target_ip: "172.20.10.2"  # カテーテル用 (書籍用は "192.168.1.32") #"192.168.0.200"
 cmd_vel_sender:
   ros__parameters:
     tcp_port: 5065
