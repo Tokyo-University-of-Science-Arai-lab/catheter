@@ -87,6 +87,23 @@ CONFIG_PATH = "/home/catheter/pro_book/tracking-test/Retrieval_integration.yaml"
 # J1電流閾値を検知した場合の最大試行回数（初回を含む）
 # 4回すべて失敗した場合は、その本を失敗扱いにして次の本へ進む。
 MAX_CURRENT_INSERT_ATTEMPTS = 4
+
+# ============================================================
+# カテーテル用の設定
+# ============================================================
+# ★撮影の高さ: CAPTURE_RIGHT から TCP をベースZ方向に動かす量 [mm]（+で上）
+# 1段目(床から6.3cm)の調整値 +120 に、2段目(61.5cm)との差 552 を足した値。
+CATHETER_CAPTURE_Z_OFFSET_MM = 120.0 + 552.0
+
+# 識別を only_one_tilted から multikey_matcher に差し替える
+# (Retrieval_integration_catheter.py の①④⑤⑥と同じ)。
+import detection.pro_handbook.sam_py_demo.get_book_points as _gbp
+import detection.pro_handbook.sam_py_demo.get_book_points_sam3_refined_sam2_width as _gbp_width
+import detection.pro_handbook.sam_py_demo.get_book_points_no_mask_merge_no_side_filter_catheter as _gbp_stable_catheter
+from catheter.multikey_matcher import match_text_to_mask_main as _multikey_match
+
+_gbp.match_text_to_mask_main = _multikey_match
+_gbp_width.stable = _gbp_stable_catheter
 # Reprojection Y correction (mm) after reaching; verify physical sign on a free-space test.
 REPROJECTION_MAX_Y_CORRECTION_MM = 10.0  # Larger error => ABORT, never silently clip.
 REPROJECTION_MIN_CORRECTION_MM = 0.10
@@ -1404,13 +1421,15 @@ def main():
     # 起動直後にアームが動かないよう、撮影姿勢への移動前にEnterを待つ。
     input("Enter: 出庫撮影姿勢へ移動 (Ctrl+C: 終了) ")
 
-    print("[CAPTURE START] moveJ_to_capture_right_strage")
-    ret = arm.moveJ_to_capture_right_strage(
+    # カテーテル用: CAPTURE_RIGHT へ移動後、CATHETER_CAPTURE_Z_OFFSET_MM だけ上下する。
+    # (書籍用は moveJ_to_capture_right_strage + STORAGE_CAPTURE_Z_OFFSET_MM(-80))
+    print("[CAPTURE START] moveJ_to_capture_right")
+    ret = arm.moveJ_to_capture_right(
         asynchronous=False
     )
     print(
         "[CAPTURE START] "
-        f"moveJ_to_capture_right_strage ret={ret}"
+        f"moveJ_to_capture_right ret={ret}"
     )
 
     if ret != 0:
@@ -1418,10 +1437,11 @@ def main():
             "撮影姿勢への移動に失敗しました: "
             f"ret={ret}"
         )
-    # 入庫ROCと共通のZ補正は初回だけ適用する。
+    # Z補正は初回だけ適用する。
     # 補正後のTCPを保存し、ループ中はその絶対姿勢へ復帰する。
+    print(f"[CAPTURE START] Z offset = {CATHETER_CAPTURE_Z_OFFSET_MM:+.1f} mm")
     ret = arm.moveL_z_offset(
-        z_offset=STORAGE_CAPTURE_Z_OFFSET_MM,
+        z_offset=CATHETER_CAPTURE_Z_OFFSET_MM,
         asynchronous=False,
     )
     if ret != 0:
