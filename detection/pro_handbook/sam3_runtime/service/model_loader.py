@@ -37,7 +37,7 @@ class LoadedModel:
 @dataclass
 class LoadedStorageModels:
     book_spine: LoadedModel
-    book_end: LoadedModel
+    book_end: LoadedModel | None
     device: str
     total_model_load_seconds: float
     gpu_memory_allocated_mb: float
@@ -170,10 +170,21 @@ def _load_book_end_model(device: str) -> LoadedModel:
 
 
 def load_storage_models() -> LoadedStorageModels:
-    """Load book-spine and book-end models once into one service process."""
+    """Load book-spine and book-end models once into one service process.
+
+    book_end is optional: when its checkpoint file is absent, it is skipped
+    (book_spine-only recognition still works via /infer; /infer-storage will
+    reject requests until a real checkpoint is placed at BOOK_END_MODEL_PATH).
+    A present-but-invalid checkpoint (bad hash/format) still raises, since
+    that indicates the wrong file was placed there.
+    """
     started = time.perf_counter()
     book_spine = load_model()
-    book_end = _load_book_end_model(book_spine.device)
+    if BOOK_END_MODEL_PATH.is_file():
+        book_end = _load_book_end_model(book_spine.device)
+    else:
+        print(f"[model_loader] book-end checkpoint missing, skipping: {BOOK_END_MODEL_PATH}")
+        book_end = None
     allocated_mb = 0.0
     reserved_mb = 0.0
     if book_spine.device == "cuda":

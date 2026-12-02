@@ -51,12 +51,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             loaded = STATE["loaded"]
+            capabilities = ["single_model"]
+            if loaded is not None and getattr(loaded, "book_end", None) is not None:
+                capabilities.append("storage_dual_model")
             self._send(
                 200 if loaded else 503,
                 {
                     "ready": bool(loaded),
                     "error": STATE["error"],
-                    "capabilities": ["single_model", "storage_dual_model"],
+                    "capabilities": capabilities,
                     "models": {
                         "book_spine": str(MODEL_PATH),
                         "book_end": str(BOOK_END_MODEL_PATH),
@@ -167,6 +170,11 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if STATE["loaded"].book_end is None:
+                raise RuntimeError(
+                    "book_end model is not loaded (checkpoint missing); "
+                    "/infer-storage is unavailable, use /infer for book_spine only"
+                )
             spine_out = Path(body["book_spine_output_npz"]).resolve()
             end_out = Path(body["book_end_output_npz"]).resolve()
             if not any(
@@ -210,18 +218,20 @@ def main():
     try:
         loaded = load_storage_models()
         STATE["loads"]["book_spine"] += 1
-        STATE["loads"]["book_end"] += 1
         fixed_rgb = np.asarray(Image.open(FIXED_TEST_IMAGE).convert("RGB"), dtype=np.uint8)
         _, _, _, spine_warmup = infer_array(
             loaded.book_spine,
             fixed_rgb,
             PROMPT,
         )
-        _, _, _, end_warmup = infer_array(
-            loaded.book_end,
-            fixed_rgb,
-            "book end",
-        )
+        end_warmup = None
+        if loaded.book_end is not None:
+            STATE["loads"]["book_end"] += 1
+            _, _, _, end_warmup = infer_array(
+                loaded.book_end,
+                fixed_rgb,
+                "book end",
+            )
         STATE["warmup"] = {
             "inference_order": ["book_spine", "book_end"],
             "parallel_inference": False,
