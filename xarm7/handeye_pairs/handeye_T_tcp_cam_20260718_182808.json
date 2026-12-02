@@ -1,6 +1,6 @@
 {
   "created_at": "2026-07-18T18:28:08",
-  "input_csv": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/charuco_variation_plots/sampling_csv/charuco_handeye_samples_20260718_163556.csv",
+  "input_csv": "/home/catheter/pro_book/tracking-test/xarm7/charuco_variation_plots/sampling_csv/charuco_handeye_samples_20260718_163556.csv",
   "settings": {
     "method": "DANIILIDIS",
     "source_T_base_tcp_translation_unit": "mm",
@@ -458,8 +458,8 @@
         ]
       }
     ],
-    "inlier_csv": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/handeye_pairs/handeye_inliers_20260718_182808.csv",
-    "outlier_csv": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/handeye_pairs/handeye_outliers_20260718_182808.csv"
+    "inlier_csv": "/home/catheter/pro_book/tracking-test/xarm7/handeye_pairs/handeye_inliers_20260718_182808.csv",
+    "outlier_csv": "/home/catheter/pro_book/tracking-test/xarm7/handeye_pairs/handeye_outliers_20260718_182808.csv"
   },
   "optimization": {
     "success": true,

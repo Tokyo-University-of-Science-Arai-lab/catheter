@@ -18,8 +18,6 @@ class ShelfIDManager:
     Subscriptionは外部Nodeに作らせる。
     """
 
-##ロボシリンダーを最低高さにしたときのカメラの地上からの高さは320mm
-
     # --------------------------
     # 野田図書館
     # --------------------------
@@ -48,39 +46,21 @@ class ShelfIDManager:
     # --------------------------
     HEIGHT_MAP = {
        1: 0.0,
-       2: 280.0,
-       3: 580.0,
-       4: 850.0,
+       2: 150.0,
+       3: 850.0,
+       4: 1100.0,
        5: 1100.0
     }
 
     #TCPのZ微調整（moveLでやる）: C -> tcp_z_offset_mm
     TCP_Z_OFFSET_MAP = {
-       1: -70.0,
+       1: 120.0, #カテーテル用は120, 理大祭用の棚は60
        2: 0.0,
        3: 0.0,
        4: 50.0,
        5: 400.0,
     }
 
-    # # --------------------------
-    # # 理大祭
-    # # --------------------------
-    # HEIGHT_MAP = {
-    #    1: 0.0,
-    #    2: 350.0,
-    #    3: 650.0,
-    #    4: 980.0,
-    # }
-
-    # #TCPのZ微調整（moveLでやる）: C -> tcp_z_offset_mm
-    # TCP_Z_OFFSET_MAP = {
-    #    1: -20.0,
-    #    2: 0.0,
-    #    3: 0.0,
-    #    4: 0.0,
-    # }
-    
     # --------------------------
     # トーハン  固定
     # --------------------------
@@ -313,3 +293,10 @@ class ShelfIDManager:
         
     def get_tcp_z_offset(self):    # TCP微調整
         return self.tcp_z_offset
+
+    def set_from_string(self, data: str):
+        """YAMLなど外部設定から直接 shelf_id を設定する（トピック受信不要）。"""
+        from std_msgs.msg import String
+        msg = String()
+        msg.data = data
+        self.shelf_callback(msg)

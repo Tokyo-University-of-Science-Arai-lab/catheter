@@ -1068,7 +1068,7 @@ def main_sequence(  # pyright: ignore[reportGeneralTypeIssues]
 
         # デバッグ上書き回避したいならサブディレクトリを毎回作るのがおすすめ
         # 例: bar_dir / time.strftime("%Y%m%d_%H%M%S")
-        bar_dir = Path("/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/bookshelf_barcode")
+        bar_dir = Path("/home/catheter/pro_book/tracking-test/captures/bookshelf_barcode")
         bar_dir.mkdir(parents=True, exist_ok=True)
 
         detected2 = False
@@ -2853,7 +2853,7 @@ def main_sequence(  # pyright: ignore[reportGeneralTypeIssues]
         
         waypoint_node.reset()
         waypoint_node.play_direct(
-            "/home/catheter/pro_book/pro_hand_book_python-tracking-test/ros2_ws/src/xarm7_teaching/config/init.yaml"
+            "/home/catheter/pro_book/tracking-test/ros2_ws/src/xarm7_teaching/config/init.yaml"
         )
 
 
@@ -3690,7 +3690,7 @@ def main():
 
         waypoint_node.play_direct(
             "/home/catheter/pro_book/"
-            "pro_hand_book_python-tracking-test/"
+            "tracking-test/"
             "ros2_ws/src/xarm7_teaching/"
             "config/init.yaml"
         )

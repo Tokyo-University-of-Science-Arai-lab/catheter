@@ -24,7 +24,7 @@ from detection.pro_handbook.sam_py_demo.sam3_mask_refinement import (
 )
 
 
-PROJECT = Path("/home/catheter/pro_book/pro_hand_book_python-tracking-test")
+PROJECT = Path("/home/catheter/pro_book/tracking-test")
 CAPTURES = PROJECT / "captures"
 OUTPUT = (
     PROJECT

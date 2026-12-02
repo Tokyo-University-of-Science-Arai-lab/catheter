@@ -24,7 +24,7 @@ CONTAINER_TILT_DEG = 13.0
 CONTAINER_FULL_WIDTH_MM = 320.0
 
 CONFIG_DIR = (
-    "/home/catheter/pro_book/pro_hand_book_python-tracking-test/"
+    "/home/catheter/pro_book/tracking-test/"
     "ros2_ws/src/xarm7_teaching/config/"
 )
 

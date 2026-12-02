@@ -192,9 +192,9 @@ J_ACC_1 = 2.0
 # defined position for retrieval
 SECOND_POSE_DX = 177.5
 #SECOND_POSE_DX = 227.5
-INSERT_DX = 90.0
-INSERT_DZ = 80.0
-RETRIEVAL_DX = SECOND_POSE_DX + INSERT_DX
+INSERT_DX = 170.0  # カテーテル用 (書籍用は 90.0)
+INSERT_DZ = 70.0  # カテーテル用 (書籍用は 80.0)
+RETRIEVAL_DX = SECOND_POSE_DX + INSERT_DX + 50
 PASS_POLL_DY = 500.0
 PASS_POLL_DX = -60.0
 SECOND_POSE_OFFSETT = 72
@@ -223,7 +223,7 @@ class JointCurrentLogger:
     """
 
     SUMMARY_PATH = (
-        "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/"
+        "/home/catheter/pro_book/tracking-test/captures/"
         "joint_current_summary.csv"
     )
 
@@ -673,48 +673,39 @@ class XArm7:
     ):
         p_robot_mm = np.asarray(p_robot_mm, dtype=np.float64).reshape(3)
         y = p_robot_mm[1]
-        x_offset_mm = -15
-
-        calib_y_offset_mm = 0
-        calib_x_offset_mm = 0
-        calib_rotate_y_offset = 0.0
-        #
-        # if side == "right":
-        #     calib_trans_y_offset = 2e-5 * y**2 + 0.0307 * y + 7.9037
-        #     calib_x_offset_mm = 1e-4 * y**2 + 0.0999 * y + 26.224
-        #     if -330 <= y :
-        #         du = -2.3984 * d_roll_rad - 0.9173
-        #         calib_rotate_y_offset = du / np.cos(d_roll_rad)
-        #     calib_y_offset_mm = calib_trans_y_offset + calib_rotate_y_offset
+        # カテーテル用の補正 (pro_hand_book_python c04ece7 の値)。
+        # 書籍用(fb593ed)の y 多項式補正は使わない。
+        right = 1
+        left = -1
+        x_offset_mm = -25 #-8
+        calib_rad = 0.0  # left のとき未定義になる既存バグを防ぐため初期化
 
         if side == "right":
-            calib_trans_y_offset = 0.0056*y + 0.4879
-            calib_x_offset_mm = 7e-5*y**2 + 0.0691*y + 18.852
+            roll_micro_calib_mm = 1.5 * max(0.7, abs(d_roll_rad) / np.deg2rad(60))
+            roll_calib_right = -2.6618 * d_roll_rad**2 - 1.3218 * d_roll_rad + 2.5725 - roll_micro_calib_mm #-2.6618 * d_roll_rad**2 + 8.2786 * d_roll_rad + 3.7139 - roll_micro_calib_mm
+            target_position_calib_right = 0
+            calib_rad_roll = 0.0016*d_roll_rad**2 + 0.0036*d_roll_rad - 0.0294  #先こっちやる
+            calib_rad_y = 0 #-9e-8 *y**2 - 0.0001 *y - 0.0367 #先こっちやる
 
-            # -300 ～ -200 mm の範囲だけ追加補正
-            if -300 <= y <= -200:
-                correction = -1.5 * (1 - ((y + 250) / 50)**2)
-                calib_trans_y_offset += correction
+            x_offset_mm *= right
+            u_offset_mm = roll_calib_right + target_position_calib_right
 
-            du = 4.1523 * d_roll_rad + 0.3206
-            calib_rotate_y_offset = du / np.cos(d_roll_rad)
-            calib_y_offset_mm = calib_trans_y_offset + calib_rotate_y_offset
-
+            calib_rad = calib_rad_roll + calib_rad_y
+            y_offset_mm = u_offset_mm/np.cos(d_roll_rad)
 
         elif side == "left":
-            pass
+            x_offset_mm *= left
+            y_offset_mm = -2 #0
         else:
             raise ValueError("side must be 'right' or 'left'")
 
         curr = self.get_tcp_pose(is_radian=True)
 
-
-
         target_pose = [
-            float(p_robot_mm[0] + x_offset_mm + calib_x_offset_mm),
-            float(p_robot_mm[1] + calib_y_offset_mm ),#+ 1.5),
+            float(p_robot_mm[0] + x_offset_mm),
+            float(p_robot_mm[1] + y_offset_mm - 2),
             float(p_robot_mm[2]),
-            float(curr[3] + d_roll_rad ),
+            float(curr[3] + d_roll_rad + calib_rad ),
             float(curr[4]),
             float(curr[5]),
         ]
@@ -995,7 +986,7 @@ class XArm7:
             # サマリーCSVへ追記
             # ==================================================
             summary_path = _Path(
-                "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/j1_current_summary.csv"
+                "/home/catheter/pro_book/tracking-test/captures/j1_current_summary.csv"
             )
             summary_path.parent.mkdir(parents=True, exist_ok=True)
             summary_exists = summary_path.exists()
@@ -1025,7 +1016,7 @@ class XArm7:
             # 既存の j1_current_summary.csv は列を変えずにそのまま残す
             # ==================================================
             summary_v2_path = _Path(
-                "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/j1_current_summary_v2.csv"
+                "/home/catheter/pro_book/tracking-test/captures/j1_current_summary_v2.csv"
             )
             v2_exists = summary_v2_path.exists()
             with summary_v2_path.open("a", newline="", encoding="utf-8") as f:
@@ -2790,9 +2781,9 @@ class XArm7:
         # 入庫専用キャリブレーション
         # 最初は全部0で実機実験
         # ==================================================
-        x_offset_mm = 0.0
+        x_offset_mm = -1.0  # カテーテル用 (書籍用は 0.0)
         y_offset_mm = 0.0
-        z_offset_mm = 12.0
+        z_offset_mm = 8.0  # カテーテル用 (書籍用は 12.0)
         calib_rad = 0.0
 
         # ==================================================

@@ -23,7 +23,7 @@ from pathlib import Path
 DISTANCE_CONVERSION_DEPTH_MM = 185.0
 # Existing hand-eye JSON key T_cam_tcp is intentionally treated as ^TCP T_CAMERA,
 # as in robot_base_coordinate.py. Invert it for camera <- TCP projection.
-HANDEYE_JSON_PATH = Path('/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20261026_233751.json')
+HANDEYE_JSON_PATH = Path('/home/catheter/pro_book/tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20260717_223007 copy.json')
 HANDEYE_KEY_FOR_TCP_FROM_CAMERA = 'T_cam_tcp'
 # Physical hand tip differs from TCP origin if TCP is defined elsewhere.
 TCP_TIP_OFFSET_TCP_MM = (0.0, 0.0, 0.0)

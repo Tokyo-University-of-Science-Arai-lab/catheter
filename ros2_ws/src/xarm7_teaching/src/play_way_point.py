@@ -3,7 +3,7 @@
 # xarm7 モジュールのパスを明示的に追加（最重要）
 # ==========================
 import sys
-sys.path.append("/home/catheter/pro_book/pro_hand_book_python-tracking-test")
+sys.path.append("/home/catheter/pro_book/tracking-test")
 
 # ==========================
 # 通常import

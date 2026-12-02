@@ -6,7 +6,7 @@ import yaml
 
 PARAM_FILE = (
     '/home/catheter/pro_book/'
-    'pro_hand_book_python-tracking-test/Retrieval_integration.yaml'
+    'tracking-test/Retrieval_integration.yaml'
 )
 
 

@@ -3267,12 +3267,12 @@
       ]
     }
   },
-  "shot_dir": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635",
-  "selected_mask_target_overlay_path": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/selected_mask_target_overlay.png",
-  "surface_points_overlay_path": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/surface_points_overlay.png",
-  "book_spine_ransac_points_overlay_path": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/book_spine_ransac_points_overlay.png",
-  "book_spine_ransac_points_npz_path": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/book_spine_ransac_points.npz",
-  "final_space_guide_boundary_path": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/final_space_guide_boundary.png",
-  "final_space_target_point_path": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/final_space_target_point.png",
-  "angle_calculation_line_path": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/angle_calculation_line.png"
+  "shot_dir": "/home/catheter/pro_book/tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635",
+  "selected_mask_target_overlay_path": "/home/catheter/pro_book/tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/selected_mask_target_overlay.png",
+  "surface_points_overlay_path": "/home/catheter/pro_book/tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/surface_points_overlay.png",
+  "book_spine_ransac_points_overlay_path": "/home/catheter/pro_book/tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/book_spine_ransac_points_overlay.png",
+  "book_spine_ransac_points_npz_path": "/home/catheter/pro_book/tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/book_spine_ransac_points.npz",
+  "final_space_guide_boundary_path": "/home/catheter/pro_book/tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/final_space_guide_boundary.png",
+  "final_space_target_point_path": "/home/catheter/pro_book/tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/final_space_target_point.png",
+  "angle_calculation_line_path": "/home/catheter/pro_book/tracking-test/captures/strage/cycle_0003_20260915_192623_1789467983199588589/2nd/20260915_192635/angle_calculation_line.png"
 }

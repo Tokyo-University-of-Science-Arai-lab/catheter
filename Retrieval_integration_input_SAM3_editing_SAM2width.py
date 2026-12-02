@@ -482,7 +482,7 @@ def main_sequence(
 
         # デバッグ上書き回避したいならサブディレクトリを毎回作るのがおすすめ
         # 例: bar_dir / time.strftime("%Y%m%d_%H%M%S")
-        bar_dir = Path("/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/bookshelf_barcode")
+        bar_dir = Path("/home/catheter/pro_book/tracking-test/captures/bookshelf_barcode")
         bar_dir.mkdir(parents=True, exist_ok=True)
 
         detected2 = False

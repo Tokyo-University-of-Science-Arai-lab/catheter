@@ -35,7 +35,7 @@ def load_query_from_meta(shot_dir: Path) -> str:
 
 def main():
     shot_dir = Path(
-        "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/100test/97"
+        "/home/catheter/pro_book/tracking-test/captures/100test/97"
     )
 
     query = load_query_from_meta(shot_dir)

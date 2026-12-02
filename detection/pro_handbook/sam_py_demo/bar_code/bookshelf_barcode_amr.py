@@ -50,7 +50,7 @@ def bookshelf_barcode_sequence(barcode_number_input: str, shot_dir: Path):
     return barcode_indentification
 
 if __name__ == "__main__":
-    shot_dir = Path("/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures")
+    shot_dir = Path("/home/catheter/pro_book/tracking-test/captures")
     barcode_number = "1H14-6"
     #barcode_number = input("barcode number?")
     bookshelf_barcode_sequence(barcode_number, shot_dir)

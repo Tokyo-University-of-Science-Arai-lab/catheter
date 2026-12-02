@@ -23,10 +23,10 @@ def generate_launch_description():
             "-lc",
             (
                 "exec "
-                "/home/catheter/pro_book/pro_hand_book_python-tracking-test/"
+                "/home/catheter/pro_book/tracking-test/"
                 ".pro_hand_book_fixed/bin/python3 "
                 "-u "
-                "/home/catheter/pro_book/pro_hand_book_python-tracking-test/"
+                "/home/catheter/pro_book/tracking-test/"
                 "Retrieval_integration_SAM3.py "
                 "< /dev/tty"
             ),
@@ -34,7 +34,7 @@ def generate_launch_description():
 
         cwd=(
             "/home/catheter/pro_book/"
-            "pro_hand_book_python-tracking-test"
+            "tracking-test"
         ),
 
         name="retrieval_integration",
@@ -51,7 +51,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "config_path",
             default_value=(
-                "/home/catheter/pro_book/pro_hand_book_python-tracking-test/"
+                "/home/catheter/pro_book/tracking-test/"
                 "Retrieval_integration.yaml"
             ),
             description="Path to Retrieval_integration.yaml",

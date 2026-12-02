@@ -1,6 +1,6 @@
 {
   "created_at": "2026-07-15T17:52:24",
-  "input_csv": "/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/charuco_variation_plots/sampling_csv/charuco_handeye_samples_20260715_112247.csv",
+  "input_csv": "/home/catheter/pro_book/tracking-test/xarm7/charuco_variation_plots/sampling_csv/charuco_handeye_samples_20260715_112247.csv",
   "settings": {
     "method": "DANIILIDIS",
     "source_T_base_tcp_translation_unit": "mm",

@@ -18,7 +18,7 @@ import numpy as np
 
 
 STORAGE_CAPTURE_ROOT = Path(
-    "/home/catheter/pro_book/pro_hand_book_python-tracking-test/captures/strage"
+    "/home/catheter/pro_book/tracking-test/captures/strage"
 )
 
 # Storage_rev/Storage_SAM3 has no classification threshold.  The value below

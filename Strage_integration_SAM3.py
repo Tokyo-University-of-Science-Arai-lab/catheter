@@ -4,7 +4,7 @@ import os
 
 os.environ["BOOK_CAPTURE_ROOT"] = (
     "/home/catheter/pro_book/"
-    "pro_hand_book_python-tracking-test/"
+    "tracking-test/"
     "captures_strage"
 )
 # 入庫だけOCR回転角変更
@@ -74,21 +74,21 @@ from detection.pro_handbook.sam_py_demo.ocr_worker_client import (
 # ============================================================
 # PATH / CONFIG
 # ============================================================
-PROJECT_DIR = Path("/home/catheter/pro_book/pro_hand_book_python-tracking-test")
+PROJECT_DIR = Path("/home/catheter/pro_book/tracking-test")
 CONFIG_PATH = PROJECT_DIR / "Retrieval_integration.yaml"
 
 INIT_TO_CONTAINER_CAPTURE_YAML = Path(
-    "/home/catheter/pro_book/pro_hand_book_python-tracking-test/"
+    "/home/catheter/pro_book/tracking-test/"
     "ros2_ws/src/xarm7_teaching/config/init_to_container_capture.yaml"
 )
 
 STORAGE_CAPTURE_TO_BARCODE_YAML = Path(
-    "/home/catheter/pro_book/pro_hand_book_python-tracking-test/"
+    "/home/catheter/pro_book/tracking-test/"
     "ros2_ws/src/xarm7_teaching/config/strage_capture_to_barcode.yaml"
 )
 
 BARCODE_CAPTURE_YAML = Path(
-    "/home/catheter/pro_book/pro_hand_book_python-tracking-test/"
+    "/home/catheter/pro_book/tracking-test/"
     "ros2_ws/src/xarm7_teaching/config/barcode_to_capture.yaml"
 )
 

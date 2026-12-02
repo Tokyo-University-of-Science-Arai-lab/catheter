@@ -78,7 +78,7 @@ RESULT_CSV_PATH = (
 )
 
 HANDEYE_JSON_PATH = (
-    "/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20261026_233751.json"
+    "/home/catheter/pro_book/tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20260717_223007 copy2.json"
 )
 
 SIDE = "right"
@@ -210,14 +210,14 @@ ROTATE_DISPLAY_180 = True
 # 旧640x480基準 (344.8, 183.4) を画素比で暫定変換した値。
 # 1280x720では画角・クロップが完全一致しない可能性があるため、
 # 完璧に合った状態を再計測して必ず置き換える。
-EVAL_REF_U_PX = 674.6
-EVAL_REF_V_PX = 309.2
-EVAL_REF_ROLL_RAD = math.radians(-0.56)
+EVAL_REF_U_PX = 672.15  # カテーテル用 (書籍用は 674.6)
+EVAL_REF_V_PX = 269.3  # カテーテル用 (書籍用は 309.2)
+EVAL_REF_ROLL_RAD = math.radians(1.4)  # カテーテル用 (書籍用は -0.56)
 
 # カメラ座標系Zの正解基準値 [mm]。正解位置のPnP Zを入力する。
 # 例: EVAL_REF_Z_MM = 500.0
 # 未設定(None)ではZ_nowだけを表示し、dz/基準Zは空欄でCSV記録する。
-EVAL_REF_Z_MM = 178.2
+EVAL_REF_Z_MM = None  # カテーテル用は未測定 (書籍用は 178.2)
 
 
 

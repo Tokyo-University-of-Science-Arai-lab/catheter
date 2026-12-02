@@ -17,7 +17,7 @@ from std_msgs.msg import String, Bool, Int32, Float32
 
 
 DEFAULT_CONFIG_PATH = (
-    "/home/catheter/pro_book/pro_hand_book_python-tracking-test/"
+    "/home/catheter/pro_book/tracking-test/"
     "Retrieval_integration.yaml"
 )
 

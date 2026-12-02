@@ -130,7 +130,7 @@ def cam_mm_to_robot_mm(
     arm: TcpPoseProvider,
     p_cam_mm: np.ndarray,
     *,
-    handeye_json_path: str | Path = "/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20261026_233751.json",#/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20260717_223007 copy.json",
+    handeye_json_path: str | Path = "/home/catheter/pro_book/tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20260717_223007 copy.json",#/home/catheter/pro_book/tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20260717_223007 copy.json",
     dy_adj_mm: float = 0.0,
     tcp_pose=None,
 ) -> np.ndarray:
@@ -170,7 +170,7 @@ def get_camera_debug_info(
     arm: XArm7,
     p_cam_mm: np.ndarray,
     *,
-    handeye_json_path: str | Path = "/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20261026_233751.json",#"/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20260717_223007 copy2.json",
+    handeye_json_path: str | Path = "/home/catheter/pro_book/tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20260717_223007 copy2.json",#"/home/catheter/pro_book/tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20260717_223007 copy2.json",
     dy_adj_mm: float = 0.0,
 ):
     """
@@ -228,7 +228,7 @@ def print_camera_debug_info(
     arm: XArm7,
     p_cam_mm: np.ndarray,
     *,
-    handeye_json_path: str | Path = "/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20261026_233751.json",#"/home/catheter/pro_book/pro_hand_book_python-tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20260717_223007 copy.json",
+    handeye_json_path: str | Path = "/home/catheter/pro_book/tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20260717_223007 copy.json",#"/home/catheter/pro_book/tracking-test/xarm7/handeye_pairs/handeye_T_tcp_cam_20260717_223007 copy.json",
     dy_adj_mm: float = 0.0,
 ) -> np.ndarray:
     """

@@ -15,17 +15,17 @@ from launch.substitutions import LaunchConfiguration
 # ============================================================
 
 PYTHON = (
-    "/home/catheter/pro_book/pro_hand_book_python-tracking-test/"
+    "/home/catheter/pro_book/tracking-test/"
     ".pro_hand_book_fixed/bin/python3"
 )
 
 BATTERY_NODE = (
-    "/home/catheter/pro_book/pro_hand_book_python-tracking-test/"
+    "/home/catheter/pro_book/tracking-test/"
     "battery_monitor/litime_battery_node.py"
 )
 
 BATTERY_UI = (
-    "/home/catheter/pro_book/pro_hand_book_python-tracking-test/"
+    "/home/catheter/pro_book/tracking-test/"
     "battery_monitor/battery_ui.py"
 )
 
