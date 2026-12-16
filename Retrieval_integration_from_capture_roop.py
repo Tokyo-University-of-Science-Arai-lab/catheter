@@ -424,7 +424,10 @@ def main_sequence(
     done_pub,
     capture_home_pose,
     HandMotors_retrieval,
+    expiration_date: str | None = None,
 ):
+    # expiration_date: マスタの "expiration date"。同じ型番の行が複数あるとき、
+    # 照合で探す行を有効期限で特定するために使う(2026-12-04)。
     # Values below are updated as the sequence progresses. The abnormal-motion
     # callback reads this state so a safe_stop row contains the latest result.
     runtime_log = {
@@ -612,6 +615,7 @@ def main_sequence(
                         run_capture_and_pca_sam3_refined_sam2_width(
                             query=book_name,
                             sam_device="gpu",
+                            query_expiration=expiration_date,
                         )
                     )
 
@@ -1366,6 +1370,7 @@ def main():
                 done_pub=done_pub,
                 capture_home_pose=capture_home_pose,
                 HandMotors_retrieval=HandMotors_retrieval,
+                expiration_date=b.get("expiration date"),
             )
 
             if retrieved_book_width is None:

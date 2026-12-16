@@ -97,7 +97,9 @@ def _intrinsics_dict(intr: Any) -> dict[str, Any]:
 
 
 def _extrinsics_dict(extr: Any) -> dict[str, Any]:
-    rotation = np.asarray(extr.rotation, dtype=np.float64).reshape(3, 3)
+    # librealsense の rotation は列優先（column-major）なので転置して通常の R にする．
+    # 2026-12-02 修正: 以前は転置しておらず，赤外線→RGB(約0.24°) の向きが逆になっていた．
+    rotation = np.asarray(extr.rotation, dtype=np.float64).reshape(3, 3).T
     translation = np.asarray(extr.translation, dtype=np.float64).reshape(3)
     return {
         "rotation": rotation.tolist(),

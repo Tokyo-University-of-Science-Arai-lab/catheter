@@ -45,6 +45,11 @@ source .pro_hand_book_fixed/bin/activate
 
 python -m Dynamixel_win_pro_hand_book.id_1_gripper_pos_check
 
+#カテーテル用の書棚に合わせた撮影姿勢まで動かす
+python -m xarm7.control.move_to_capture_pose 1-1-1-1
+
+#ハンドを閉じる
+python3 -m Dynamixel_win_pro_hand_book.close_gripper
 
 ##撮影姿勢まで動かす
 
@@ -99,12 +104,13 @@ ipv4.ignore-auto-dns yes
 cd ~/pro_book/pro_hand_book_python
 source .pro_hand_book_fixed/bin/activate
 
-
+#カテーテルを取り出すためのコマンド
 python Retrieval_integration_SAM3.py
 ros2 topic pub --once /retrieval_stage std_msgs/msg/String "{data: 'IDLE'}"
 ros2 topic pub --once /retrieval_book_index std_msgs/msg/Int32 "{data: 0}"
 ros2 topic pub --once /retrieval_container_offset_mm std_msgs/msg/Float32 "{data: 0.0}"
 
+#指定された番号のカテーテルを取り出す
 ./pub_retrieval_index.sh 0
 
 

@@ -8,7 +8,7 @@ robot:
 shelf_id: "2-5-1-1"
 
 books:
-  master_file: /home/catheter/pro_book/pro_hand_book_python/master_json/master_catheter_0911.json
+  master_file: /home/catheter/pro_book/pro_hand_book_python/master_json/master_catheter_1204.json
 
 linear_lift:
   home_mm: 140.0

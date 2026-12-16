@@ -102,9 +102,13 @@ def open_until_width_verbose(
     width_mm: float,
     gravity: bool = False,
     timeout_sec: float = 3.0,
+    target_position: int | None = None,
 ) -> dict:
     """
     HandBook.open_until_width()と同じ目標位置計算を行う。
+
+    target_positionを指定した場合は、幅からの計算結果(現在位置+d_step)を
+    使わず、その絶対位置(step)へ開く(CLOSE〜FULL_OPENの範囲に制限)。
 
     HandBook.open_until_width()自体は目標を書き込んだら即returnする
     (完了を待たない非同期的な関数)ため、ここでは実際に動作が終わる
@@ -126,7 +130,12 @@ def open_until_width_verbose(
 
     curr_pos = dxl.read_position(HandBook.GRIPPER_ID)
 
-    if gravity:
+    if target_position is not None:
+        des_pos = max(
+            HandBook.GRIPPER_CLOSE,
+            min(int(target_position), HandBook.GRIPPER_FULL_OPEN),
+        )
+    elif gravity:
         des_pos = max(
             HandBook.GRIPPER_CLOSE,
             min(
@@ -165,10 +174,14 @@ def open_until_width_verbose(
         print(f"  velocity={last_velocity:+6d}  position={position:+8d}")
 
         is_below = abs(last_velocity) < HandBook.VELOCITY_THRESHOLD
+        # 既に目標付近にいる場合(動く必要がない場合)も完了とみなす
+        at_target = (
+            abs(position - des_pos) <= HandBook.POSITION_THRESHOLD
+        )
 
         if not is_below:
             was_moving = True
-        elif was_moving:
+        elif was_moving or at_target:
             break
 
         time.sleep(HandBook.DXL_MONITOR_INTERVAL_SEC)
@@ -209,8 +222,8 @@ def main():
             # (前サイクルの最後は閉じた状態で終わるため、
             #  サイクルの先頭で開放しないと閉じた状態から
             #  さらに閉じようとしてしまう)
-            print("[CYCLE] open_until_width (0回目: 開放、25mm固定)...")
-            open_until_width_verbose(hand, 25.0, gravity=False)
+            print("[CYCLE] open_until_width (0回目: 開放、位置6200step固定)...")
+            open_until_width_verbose(hand, 15.0, gravity=False, target_position=6200)
 
             input("Enterで閉じます: ")
             print("[CYCLE] grasp (1回目: 把持)...")
@@ -222,8 +235,8 @@ def main():
             )
 
             input("Enterで開放します: ")
-            print("[CYCLE] open_until_width (開放、25mm固定)...")
-            open_until_width_verbose(hand, 25.0, gravity=False)
+            print("[CYCLE] open_until_width (開放、位置6200step固定)...")
+            open_until_width_verbose(hand, 15.0, gravity=False, target_position=6200)
 
             input("Enterで閉じます: ")
             print(

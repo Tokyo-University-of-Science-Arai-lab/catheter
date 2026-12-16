@@ -524,8 +524,14 @@ def run_capture_and_pca_offline_sam3_refined_median_depth(
     depth_scale=None,
     depth_merge_tolerance_raw=30,
     selected_mask_override=None,
+    query_expiration=None,
+    query_spec_2=None,
 ):
-    """Run one comparison mode on an existing RGB-D directory."""
+    """Run one comparison mode on an existing RGB-D directory.
+
+    query_expiration: マスタに同じ型番の行が複数あるとき、探す行を有効期限で指定する(2026-12-04)。
+    query_spec_2: 同じく SPEC_2（漫画の巻数など）で探す行を指定する(2026-12-11)。
+    """
     if mode not in MODES:
         raise ValueError(f"unsupported mode {mode!r}; expected one of {sorted(MODES)}")
     if mode == "baseline":
@@ -568,11 +574,13 @@ def run_capture_and_pca_offline_sam3_refined_median_depth(
         depth_np_u16=depth_raw,
         depth_merge_tolerance_raw=depth_merge_tolerance_raw,
     )
-    ocr_stdout = current.wait_ocr_subprocess(ocr_proc, timeout=120.0)
+    ocr_stdout = current.wait_ocr_subprocess(ocr_proc, timeout=120.0, masks=masks)
     if ocr_stdout.strip():
         print(ocr_stdout, end="" if ocr_stdout.endswith("\n") else "\n")
     merged = current.merge_ocr_and_masks(
-        query=query, masks=masks, shot_dir=shot_dir, interactive=False, threshold=40
+        query=query, masks=masks, shot_dir=shot_dir, interactive=False, threshold=40,
+        query_expiration=query_expiration,
+        query_spec_2=query_spec_2,
     )
     if not merged.get("results"):
         raise stable.TargetMaskSelectionError(
@@ -722,6 +730,8 @@ def run_capture_and_pca_sam3_refined_median_depth(
     *,
     mode=DEFAULT_MODE,
     shot_dir=None,
+    query_expiration=None,
+    query_spec_2=None,
 ):
     """Live-compatible public API. This function is not used by offline tests."""
     if shot_dir is None:
@@ -741,6 +751,8 @@ def run_capture_and_pca_sam3_refined_median_depth(
         mode=mode,
         intr=intr,
         depth_scale=depth_scale,
+        query_expiration=query_expiration,
+        query_spec_2=query_spec_2,
     )
     return (
         float(result["roll_rad"]),

@@ -117,6 +117,7 @@ def capture_session(out_dir: Path, width: int, height: int, fps: int,
             "depth_scale": depth_scale,
             "emitter_enabled": bool(emitter),
             "stream_size": [width, height, fps],
+            "rotation_convention": ROTATION_CONVENTION,
         }
 
         for _ in range(30):  # 自動露光の安定待ち
@@ -124,9 +125,17 @@ def capture_session(out_dir: Path, width: int, height: int, fps: int,
 
         shot_index = len(sorted(out_dir.glob("shot_*")))
         while True:
-            key = input(f"[shot_{shot_index:03d}] Enter で撮影 / q で終了: ").strip()
+            key = input(f"[shot_{shot_index:03d}] メジャー値[mm]を入力して Enter で撮影"
+                        "（空 Enter なら記録なし）/ q で終了: ").strip()
             if key.lower() == "q":
                 break
+            tape_mm = None
+            if key:
+                try:
+                    tape_mm = float(key)
+                except ValueError:
+                    print(f"  数値として読めません: {key!r}．もう一度入力してください")
+                    continue
             for _ in range(5):  # 入力待ちの間の古いフレームを捨てる
                 pipeline.wait_for_frames()
             frames = pipeline.wait_for_frames()
@@ -151,6 +160,7 @@ def capture_session(out_dir: Path, width: int, height: int, fps: int,
             np.save(shot_dir / "depth_rs_filtered_u16.npy", depth_filtered)
             calibration = dict(calibration_base)
             calibration["frame_number"] = int(frames.get_frame_number())
+            calibration["tape_measure_mm"] = tape_mm
             calibration["captured_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
             (shot_dir / "calibration.json").write_text(
                 json.dumps(calibration, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -204,6 +214,7 @@ def depth_stats(depth_m: np.ndarray, roi_mask: np.ndarray) -> dict[str, Any]:
     too_near = finite & (d > 0.0) & (d < VALID_MIN_M)
     return {
         "pixels": total,
+        "median_valid_mm": float(np.median(d[valid]) * 1000) if valid.any() else None,
         "valid_ratio": float(valid.mean()) if total else 0.0,
         "missing_ratio(0/NaN)": float(zero_or_nan.mean()) if total else 0.0,
         "too_far_ratio(>1.5m)": float(too_far.mean()) if total else 0.0,
@@ -248,28 +259,45 @@ def label(img: np.ndarray, text: str) -> np.ndarray:
     return out
 
 
-def process_shot(shot_dir: Path, args: argparse.Namespace) -> dict[str, Any]:
-    shot_dir = Path(shot_dir)
-    calibration = json.loads((shot_dir / "calibration.json").read_text(encoding="utf-8"))
-    ir_left = cv2.imread(str(shot_dir / "infrared_left.png"), cv2.IMREAD_GRAYSCALE)
-    ir_right = cv2.imread(str(shot_dir / "infrared_right.png"), cv2.IMREAD_GRAYSCALE)
-    color = cv2.imread(str(shot_dir / "color.png"), cv2.IMREAD_COLOR)
-    scale_m = float(calibration["depth_scale"])
-    rs_raw = np.load(shot_dir / "depth_rs_raw_u16.npy").astype(np.float32) * scale_m
-    rs_filtered = np.load(shot_dir / "depth_rs_filtered_u16.npy").astype(np.float32) * scale_m
+ROTATION_CONVENTION = "R_row_major_transposed_from_librealsense"
 
+
+def normalize_calibration(calibration: dict[str, Any]) -> dict[str, Any]:
+    """回転行列の向きを揃える．
+
+    2026-12-02 以前に保存した calibration は librealsense の列優先配列をそのまま
+    3x3 にしており R^T になっている．rotation_convention キーが無ければ転置する．
+    """
+    calibration = dict(calibration)
+    if calibration.get("rotation_convention") != ROTATION_CONVENTION:
+        for key in ("infrared_left_to_right", "infrared_left_to_color", "depth_to_color"):
+            if key in calibration:
+                extr = dict(calibration[key])
+                extr["rotation"] = np.asarray(extr["rotation"], float).T.tolist()
+                calibration[key] = extr
+        calibration["rotation_convention"] = ROTATION_CONVENTION
+    return calibration
+
+
+def compute_ffs_depth_rgb(ir_left: np.ndarray, ir_right: np.ndarray,
+                          calibration: dict[str, Any], work_dir: Path, *,
+                          ffs_scale: float = 0.5, valid_iters: int = 8,
+                          lr_check: bool = False) -> tuple[np.ndarray, float, dict[str, Any]]:
+    """左右赤外線画像から FFS 深度 [m] を求め，RGB 画素座標に揃えて返す（欠損は NaN）．"""
+    calibration = normalize_calibration(calibration)
+    work_dir = Path(work_dir)
     left_rect, right_rect, rect_meta, left_valid, right_valid = rectify_stereo_pair(
         ir_left, ir_right, calibration)
-    cv2.imwrite(str(shot_dir / "infrared_left_rectified.png"), left_rect)
-    cv2.imwrite(str(shot_dir / "infrared_right_rectified.png"), right_rect)
+    cv2.imwrite(str(work_dir / "infrared_left_rectified.png"), left_rect)
+    cv2.imwrite(str(work_dir / "infrared_right_rectified.png"), right_rect)
 
-    disp_path = shot_dir / "ffs_disparity.npy"
-    disp_right_path = shot_dir / "ffs_disparity_right.npy"
-    elapsed = run_ffs(shot_dir / "infrared_left_rectified.png",
-                      shot_dir / "infrared_right_rectified.png",
-                      disp_path, disp_right_path, args.ffs_scale, args.valid_iters)
+    disp_path = work_dir / "ffs_disparity.npy"
+    disp_right_path = work_dir / "ffs_disparity_right.npy"
+    elapsed = run_ffs(work_dir / "infrared_left_rectified.png",
+                      work_dir / "infrared_right_rectified.png",
+                      disp_path, disp_right_path, ffs_scale, valid_iters)
     disparity = np.load(disp_path)
-    disparity_right = np.load(disp_right_path) if args.lr_check else None
+    disparity_right = np.load(disp_right_path) if lr_check else None
     ffs_left, ffs_valid_left, disp_meta = disparity_to_metric_depth(
         disparity,
         fx_px=float(rect_meta["rectified_fx_px"]),
@@ -284,15 +312,40 @@ def process_shot(shot_dir: Path, args: argparse.Namespace) -> dict[str, Any]:
         left_to_color=calibration["infrared_left_to_color"],
         color_intrinsics=calibration["color_intrinsics"],
     )
+    # RGB の方が角度あたりの画素が多いので，赤外線→RGB への投影で 1〜2 画素の隙間が
+    # 網目状に残る．周囲 3x3 に値があればその最小値（手前側）で埋める（2 回まで）．
+    for _ in range(2):
+        holes = ~np.isfinite(ffs_rgb)
+        filled = cv2.erode(np.where(holes, np.inf, ffs_rgb).astype(np.float32),
+                           np.ones((3, 3), np.uint8))
+        fill = holes & np.isfinite(filled)
+        ffs_rgb[fill] = filled[fill]
+    return ffs_rgb, elapsed, rect_meta
+
+
+def process_shot(shot_dir: Path, args: argparse.Namespace) -> dict[str, Any]:
+    shot_dir = Path(shot_dir)
+    calibration = json.loads((shot_dir / "calibration.json").read_text(encoding="utf-8"))
+    ir_left = cv2.imread(str(shot_dir / "infrared_left.png"), cv2.IMREAD_GRAYSCALE)
+    ir_right = cv2.imread(str(shot_dir / "infrared_right.png"), cv2.IMREAD_GRAYSCALE)
+    color = cv2.imread(str(shot_dir / "color.png"), cv2.IMREAD_COLOR)
+    scale_m = float(calibration["depth_scale"])
+    rs_raw = np.load(shot_dir / "depth_rs_raw_u16.npy").astype(np.float32) * scale_m
+    rs_filtered = np.load(shot_dir / "depth_rs_filtered_u16.npy").astype(np.float32) * scale_m
+    ffs_rgb, elapsed, rect_meta = compute_ffs_depth_rgb(
+        ir_left, ir_right, calibration, shot_dir,
+        ffs_scale=args.ffs_scale, valid_iters=args.valid_iters, lr_check=args.lr_check)
     np.save(shot_dir / "depth_ffs_aligned_rgb_m.npy", ffs_rgb)
 
     h, w = rs_raw.shape
+    roi_rect = parse_roi(args.roi, w, h)
     roi_mask = np.zeros((h, w), dtype=bool)
-    if args.roi:
-        x, y, rw, rh = (int(v) for v in args.roi.split(","))
+    if roi_rect:
+        x, y, rw, rh = roi_rect
         roi_mask[y:y + rh, x:x + rw] = True
     else:
         roi_mask[:] = True
+    tape_mm = calibration.get("tape_measure_mm")
     # FFS は左カメラ視野外（RGB 画像の端）を原理的に出せないので，
     # 「RS raw が見えている範囲」に限った比較も別途出す
     stats = {
@@ -307,7 +360,16 @@ def process_shot(shot_dir: Path, args: argparse.Namespace) -> dict[str, Any]:
         "ffs": depth_stats(ffs_rgb, roi_mask) | {"inference_sec": elapsed},
         "rs_raw_vs_ffs": compare_stats(rs_raw, ffs_rgb, roi_mask),
         "rs_filtered_vs_ffs": compare_stats(rs_filtered, ffs_rgb, roi_mask),
+        "tape_measure_mm": tape_mm,
     }
+    if tape_mm is not None:
+        # ROI 内中央値 − メジャー値．メジャーはカメラ前面から測るので，深度原点
+        # （前面ガラスより奥）とのずれが一定量のせる．距離を変えて比べること．
+        stats["error_vs_tape_mm"] = {
+            key: (stats[key]["median_valid_mm"] - float(tape_mm)
+                  if stats[key]["median_valid_mm"] is not None else None)
+            for key in ("rs_raw", "rs_filtered", "ffs")
+        }
     (shot_dir / "comparison.json").write_text(
         json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -335,8 +397,8 @@ def process_shot(shot_dir: Path, args: argparse.Namespace) -> dict[str, Any]:
         label(colorize(ffs_rgb, vmin, vmax), "FFS"),
         label(diff_img, "|filtered - FFS|  (0-20 mm)"),
     ]
-    if args.roi:
-        x, y, rw, rh = (int(v) for v in args.roi.split(","))
+    if roi_rect:
+        x, y, rw, rh = roi_rect
         tiles = [cv2.rectangle(t, (x, y), (x + rw, y + rh), (255, 255, 255), 2) for t in tiles]
     grid = np.vstack([np.hstack(tiles[0:3]), np.hstack(tiles[3:6])])
     note = (f"depth color range {vmin:.3f}-{vmax:.3f} m / black=missing / "
@@ -350,13 +412,34 @@ def process_shot(shot_dir: Path, args: argparse.Namespace) -> dict[str, Any]:
     return stats
 
 
+def parse_roi(roi: str | None, width: int, height: int) -> tuple[int, int, int, int] | None:
+    """--roi の解釈．"x,y,w,h" か "center"（中央 160x160）か "center:N"（中央 NxN）．"""
+    if not roi:
+        return None
+    if roi.startswith("center"):
+        size = int(roi.split(":")[1]) if ":" in roi else 160
+        return ((width - size) // 2, (height - size) // 2, size, size)
+    x, y, rw, rh = (int(v) for v in roi.split(","))
+    return (x, y, rw, rh)
+
+
 def print_summary(stats: dict[str, Any]) -> None:
     print(f"  --- {stats['shot']} (ROI={stats['roi']}) ---")
-    print(f"  {'':12s} {'正常':>7s} {'欠損':>7s} {'>1.5m':>7s} {'65m画素':>8s}")
+    tape = stats.get("tape_measure_mm")
+    print(f"  {'':12s} {'正常':>7s} {'欠損':>7s} {'>1.5m':>7s} {'65m画素':>8s} {'ROI中央値':>10s}"
+          + (f" {'−メジャー':>9s}" if tape is not None else ""))
     for key in ("rs_raw", "rs_filtered", "ffs"):
         s = stats[key]
-        print(f"  {key:12s} {s['valid_ratio']*100:6.1f}% {s['missing_ratio(0/NaN)']*100:6.1f}% "
-              f"{s['too_far_ratio(>1.5m)']*100:6.2f}% {s['saturated_65m_pixels']:8d}")
+        med = s.get("median_valid_mm")
+        line = (f"  {key:12s} {s['valid_ratio']*100:6.1f}% {s['missing_ratio(0/NaN)']*100:6.1f}% "
+                f"{s['too_far_ratio(>1.5m)']*100:6.2f}% {s['saturated_65m_pixels']:8d} "
+                + (f"{med:8.1f}mm" if med is not None else f"{'測定不可':>8s}"))
+        if tape is not None:
+            err = stats["error_vs_tape_mm"][key]
+            line += f" {err:+8.1f}mm" if err is not None else f" {'-':>9s}"
+        print(line)
+    if tape is not None:
+        print(f"  メジャー値: {float(tape):.1f} mm（カメラ前面から）")
     for key in ("rs_raw_vs_ffs", "rs_filtered_vs_ffs"):
         c = stats[key]
         if c.get("common_pixels"):
@@ -372,8 +455,12 @@ def write_session_csv(shot_dirs: list[Path], csv_path: Path) -> None:
         if not path.is_file():
             continue
         s = json.loads(path.read_text(encoding="utf-8"))
-        row = {"shot": shot.name, "roi": s["roi"]}
+        row = {"shot": shot.name, "roi": s["roi"], "tape_mm": s.get("tape_measure_mm")}
         for key in ("rs_raw", "rs_filtered", "ffs"):
+            med = s[key].get("median_valid_mm")
+            row[f"{key}_roi_median_mm"] = round(med, 2) if med is not None else None
+            err = (s.get("error_vs_tape_mm") or {}).get(key)
+            row[f"{key}_minus_tape_mm"] = round(err, 2) if err is not None else None
             row[f"{key}_valid_%"] = round(s[key]["valid_ratio"] * 100, 2)
             row[f"{key}_missing_%"] = round(s[key]["missing_ratio(0/NaN)"] * 100, 2)
             row[f"{key}_over1.5m_%"] = round(s[key]["too_far_ratio(>1.5m)"] * 100, 3)

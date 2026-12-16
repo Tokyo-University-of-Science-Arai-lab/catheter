@@ -597,6 +597,65 @@ def OCR_main(shot_dir: str | Path):
     return OCR_main_cached(shot_dir)
 
 
+# ==========================================================
+# 背表紙ごとの正立 OCR（2026-12-11 追加、本体側は per_mask_ocr.py）
+# ==========================================================
+# 画像全体を読み終えたら、本体が SAM3 のマスクから作る切り出し画像を待って読む。
+# モデルを読み直さずに済むよう、同じサブプロセスの中で続けて処理する。
+MASK_OCR_CONFIDENT_SCORE = 0.8
+MASK_OCR_WAIT_TIMEOUT_SEC = 60.0
+
+
+def _mask_crop_texts(ocr, img):
+    texts, scores = [], []
+    for res in ocr.predict(img):
+        d = res.json["res"] if hasattr(res, "json") else res
+        for t, sc in zip(d.get("rec_texts", []), d.get("rec_scores", [])):
+            t = (t or "").strip()
+            if t:
+                texts.append(t)
+                scores.append(float(sc))
+    return texts, scores
+
+
+def run_mask_crops_when_ready(shot_dir: Path, ocr) -> None:
+    crop_dir = Path(shot_dir) / "mask_crops"
+    ready_p, skip_p = crop_dir / "_ready.json", crop_dir / "_skip"
+    t_wait = time.perf_counter()
+    while not ready_p.is_file():
+        if skip_p.is_file():
+            print("[MASK OCR] skipped (no masks from caller)", flush=True)
+            return
+        if time.perf_counter() - t_wait > MASK_OCR_WAIT_TIMEOUT_SEC:
+            print("[MASK OCR] timeout waiting for crops", flush=True)
+            return
+        time.sleep(0.01)
+    wait_sec = time.perf_counter() - t_wait
+    ready = json.loads(ready_p.read_text(encoding="utf-8"))
+    t0 = time.perf_counter()
+    items = []
+    for path in ready.get("crops", []):
+        img = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        best = None
+        if img is not None and img.size:
+            # 0°と180°の両方で読み、信頼度の高い文字数（同じなら平均信頼度）が大きい向きを採る
+            for rot in (0, 180):
+                view = img if rot == 0 else cv2.rotate(img, cv2.ROTATE_180)
+                texts, scores = _mask_crop_texts(ocr, view)
+                key = (sum(len(t) for t, sc in zip(texts, scores) if sc >= MASK_OCR_CONFIDENT_SCORE),
+                       sum(scores) / len(scores) if scores else 0.0)
+                if best is None or key > best[0]:
+                    best = (key, rot, texts, scores)
+        if best is None:
+            items.append({"crop": str(path), "rot": None, "rec_texts": [], "rec_scores": []})
+        else:
+            items.append({"crop": str(path), "rot": best[1], "rec_texts": best[2], "rec_scores": best[3]})
+    seconds = time.perf_counter() - t0
+    save_json(Path(shot_dir) / "ocr_per_mask_raw.json",
+              {"items": items, "seconds": seconds, "wait_seconds": wait_sec})
+    print(f"[MASK OCR] {len(items)} crops in {seconds:.2f}s (waited {wait_sec:.2f}s)", flush=True)
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1] == "--check-offline-assets":
         print(
@@ -611,3 +670,5 @@ if __name__ == "__main__":
         raise SystemExit("usage: python paddle_ocr_test.py <shot_dir>")
     shot_dir = Path(sys.argv[1]).expanduser().resolve()
     OCR_main(shot_dir)
+    if os.environ.get("MULTIKEY_PER_MASK_OCR", "0").strip().lower() in ("replace", "union", "best", "best_union"):
+        run_mask_crops_when_ready(shot_dir, get_ocr_model())

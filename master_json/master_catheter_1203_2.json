@@ -1,0 +1,156 @@
+[
+  {
+    "display_name": "Axium Prime",
+    "book_name": "APB-1.5-2-HX-ES",
+    "expiration date": "2028-04-09",
+    "SPEC_1": "1.5 mm",
+    "SPEC_2": "2 cm",
+    "LOT": "230926809",
+    "ISBN_number": "9784297118846",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "17.1"
+  },
+  {
+    "display_name": "Axium Prime",
+    "book_name": "APB-2-3-HX-ES",
+    "expiration date": "2028-08-05",
+    "SPEC_1": "2 mm",
+    "SPEC_2": "3 cm",
+    "LOT": "231892790",
+    "ISBN_number": "9784297118846",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "17.1"
+  },
+  {
+    "display_name": "Axium Prime",
+    "book_name": "FC-3-6-3D",
+    "expiration date": "2027-06-30",
+    "SPEC_1": "3 mm",
+    "SPEC_2": "6 cm",
+    "LOT": "229115276",
+    "ISBN_number": "9784297118846",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "17.1"
+  },
+  {
+    "display_name": "Excelsior SL-10",
+    "book_name": "168189",
+    "expiration date": "2028-02-18",
+    "SPEC_1": "150 cm",
+    "SPEC_2": "6 cm",
+    "LOT": "26124294",
+    "ISBN_number": "不明",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "17.0"
+  },
+  {
+    "display_name": "Excelsior SL-10",
+    "book_name": "168189",
+    "expiration date": "2028-03-03",
+    "SPEC_1": "150 cm",
+    "SPEC_2": "6 cm",
+    "LOT": "26124294",
+    "ISBN_number": "不明",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "17.0"
+  },
+  {
+    "display_name": "OPTIMA",
+    "book_name": "OPTI0152CSS10",
+    "expiration date": "2029-12-13",
+    "SPEC_1": "1.5 mm",
+    "SPEC_2": "2 cm",
+    "LOT": "F241200465",
+    "ISBN_number": "9784627846913",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "20"
+  },
+  {
+    "display_name": "OPTIMA",
+    "book_name": "OPTI0153CSS10",
+    "expiration date": "2029-12-04",
+    "SPEC_1": "1.5 mm",
+    "SPEC_2": "3 cm",
+    "LOT": "F241200061",
+    "ISBN_number": "9784627846913",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "20"
+  },
+  {
+    "display_name": "OPTIMA",
+    "book_name": "OPTI0306CSS10",
+    "expiration date": "2030-04-15",
+    "SPEC_1": "3 mm",
+    "SPEC_2": "6 cm",
+    "LOT": "F230400435",
+    "ISBN_number": "9784627846913",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "20"
+  },
+  {
+    "display_name": "OPTIMA",
+    "book_name": "OPTI0408CSS10",
+    "expiration date": "2030-08-07",
+    "SPEC_1": "4 mm",
+    "SPEC_2": "8 cm",
+    "LOT": "F260200861",
+    "ISBN_number": "9784627846913",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "20"
+  },
+  {
+    "display_name": "Wallaby Avenir Coil System",
+    "book_name": "10CSW01010",
+    "expiration date": "2031-05-09",
+    "SPEC_1": "1 mm",
+    "SPEC_2": "10 cm",
+    "LOT": "WCS12609",
+    "ISBN_number": "不明",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "15.2"
+  },
+  {
+    "display_name": "Wallaby Avenir Coil System",
+    "book_name": "10CSW01515",
+    "expiration date": "2031-04-14",
+    "SPEC_1": "1.5 mm",
+    "SPEC_2": "15 cm",
+    "LOT": "WCS12612",
+    "ISBN_number": "不明",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "15.2"
+  },
+  {
+    "display_name": "Wallaby Avenir Coil System",
+    "book_name": "10CSW02020",
+    "expiration date": "2031-03-23",
+    "SPEC_1": "2 mm",
+    "SPEC_2": "20 cm",
+    "LOT": "WCS11772",
+    "ISBN_number": "不明",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "15.2"
+  },
+  {
+    "display_name": "i-ED COIL",
+    "book_name": "373-040830",
+    "expiration date": "2027-10-31",
+    "SPEC_1": "4-8 mm",
+    "SPEC_2": "30cm",
+    "LOT": "KR104430",
+    "ISBN_number": "9784254209457",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "15"
+  },
+  {
+    "display_name": "i-ED COIL",
+    "book_name": "393-020310",
+    "expiration date": "2028-04-30",
+    "SPEC_1": "2-3 mm",
+    "SPEC_2": "10 cm",
+    "LOT": "KR045298",
+    "ISBN_number": "不明",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14.7"
+  }
+]

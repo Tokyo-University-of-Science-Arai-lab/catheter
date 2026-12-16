@@ -7,7 +7,7 @@ id:
 
 pos:
   gripper:
-    close: 3973 # 337 #3491(ver2)
+    close: 3491 # 337 #3491(ver2) #3973(ver1)
     margin: 10000
     range: 8190 # 4095*2, open: close + range
     release: 2800

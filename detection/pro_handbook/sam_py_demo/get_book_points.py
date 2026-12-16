@@ -499,72 +499,84 @@ def capture_one_shot(pipe, cfg, align, shot_dir, *, stem: str, color_only: bool 
 
     pipe.stop()
     return color_np, depth_np_u16, intr, depth_scale #後で調べる
-def _resolve_ocr_subprocess_paths():
-    ocr_dir = Path(__file__).resolve().parent / "OCR"
-    ocr_py = ocr_dir / ".paadle_ocr" / "bin" / "python"
-    #ocr_script = ocr_dir / "paddle_ocr_test.py"
-    ocr_script = ocr_dir / "paddle_ocr_dual_angle.py"
-    if not ocr_py.exists():
-        ocr_py = Path(sys.executable)
-    else:
-        try:
-            probe = subprocess.run(
-                [str(ocr_py), "-c", "import cv2"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=5.0,
-                check=False,
-            )
-            if probe.returncode != 0:
-                ocr_py = Path(sys.executable)
-        except Exception:
-            ocr_py = Path(sys.executable)
-    return str(ocr_py), str(ocr_script)
 
-
-def _build_offline_ocr_env():
-    """OCR subprocessだけにPaddleX 3.3.12の確認済みoffline設定を適用する．"""
-    env = os.environ.copy()
-    # PaddleOCR側が親プロセスのCUDA/cuBLASを拾って不安定になるのを避ける．
-    env.pop("LD_LIBRARY_PATH", None)
-    env["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
-    env["PADDLE_PDX_LOCAL_FONT_FILE_PATH"] = "/home/catheter/.paddlex/fonts/simfang.ttf"
-    env["CUDA_VISIBLE_DEVICES"] = "0"
-    return env
-
-
-def run_ocr_subprocess(shot_dir: Path):
-    OCR_PY, OCR_SCRIPT = _resolve_ocr_subprocess_paths()
-    env = _build_offline_ocr_env()
-
-    subprocess.run([OCR_PY, OCR_SCRIPT, str(shot_dir)], check=True, env=env)
-    print(f"✔ OCR done: {shot_dir / 'ocr_result.json'}")
-
-
-def start_ocr_subprocess(
-    shot_dir: Path,
-):
-    """
-    常駐OCR workerへ非同期要求を送る。
-    呼び出し側APIは従来と同じ。
-    """
-    return start_book_ocr(
-        shot_dir
-    )
-
-
-def wait_ocr_subprocess(
-    proc,
-    *,
-    timeout: float | None = None,
-) -> str:
-    """
-    常駐OCR workerの完了待ち。
-    """
-    return wait_book_ocr(
-        proc,
-        timeout=timeout,
-    )
+# ==========================================================================
+# 【2026-12-14 コメントアウト・削除しないこと】
+# 先輩の書籍システム(fork: bookp0650-cpu/book, 8e2038f5)由来の OCR 起動まわり。
+# 2026-10-22 のマージ(d8fffbbe)で、カテーテル側の同名関数と両方が残り二重定義になっていた。
+# Python では後の定義が優先されるため、ここは実行時には使われていなかった
+# (実際に動くのは後方 1500 行目付近の _resolve_ocr_subprocess_paths 以降)。
+# 将来、書籍・カテーテルを同じコードで扱うよう統一する際の参考に残す。
+#   - 常駐 OCR worker(ocr_worker_client.start_book_ocr / wait_book_ocr)へ依頼する方式
+#   - OCR スクリプトは paddle_ocr_dual_angle.py(0/+30/-30 度の3回読み)に固定
+#   - venv パスが OCR/.paadle_ocr(綴り違い、このPCには存在しない)
+# ==========================================================================
+# def _resolve_ocr_subprocess_paths():
+#     ocr_dir = Path(__file__).resolve().parent / "OCR"
+#     ocr_py = ocr_dir / ".paadle_ocr" / "bin" / "python"
+#     #ocr_script = ocr_dir / "paddle_ocr_test.py"
+#     ocr_script = ocr_dir / "paddle_ocr_dual_angle.py"
+#     if not ocr_py.exists():
+#         ocr_py = Path(sys.executable)
+#     else:
+#         try:
+#             probe = subprocess.run(
+#                 [str(ocr_py), "-c", "import cv2"],
+#                 stdout=subprocess.DEVNULL,
+#                 stderr=subprocess.DEVNULL,
+#                 timeout=5.0,
+#                 check=False,
+#             )
+#             if probe.returncode != 0:
+#                 ocr_py = Path(sys.executable)
+#         except Exception:
+#             ocr_py = Path(sys.executable)
+#     return str(ocr_py), str(ocr_script)
+#
+#
+# def _build_offline_ocr_env():
+#     """OCR subprocessだけにPaddleX 3.3.12の確認済みoffline設定を適用する．"""
+#     env = os.environ.copy()
+#     # PaddleOCR側が親プロセスのCUDA/cuBLASを拾って不安定になるのを避ける．
+#     env.pop("LD_LIBRARY_PATH", None)
+#     env["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
+#     env["PADDLE_PDX_LOCAL_FONT_FILE_PATH"] = "/home/catheter/.paddlex/fonts/simfang.ttf"
+#     env["CUDA_VISIBLE_DEVICES"] = "0"
+#     return env
+#
+#
+# def run_ocr_subprocess(shot_dir: Path):
+#     OCR_PY, OCR_SCRIPT = _resolve_ocr_subprocess_paths()
+#     env = _build_offline_ocr_env()
+#
+#     subprocess.run([OCR_PY, OCR_SCRIPT, str(shot_dir)], check=True, env=env)
+#     print(f"✔ OCR done: {shot_dir / 'ocr_result.json'}")
+#
+#
+# def start_ocr_subprocess(
+#     shot_dir: Path,
+# ):
+#     """
+#     常駐OCR workerへ非同期要求を送る。
+#     呼び出し側APIは従来と同じ。
+#     """
+#     return start_book_ocr(
+#         shot_dir
+#     )
+#
+#
+# def wait_ocr_subprocess(
+#     proc,
+#     *,
+#     timeout: float | None = None,
+# ) -> str:
+#     """
+#     常駐OCR workerの完了待ち。
+#     """
+#     return wait_book_ocr(
+#         proc,
+#         timeout=timeout,
+#     )
 
 
 def merge_ocr_and_masks(
@@ -573,11 +585,17 @@ def merge_ocr_and_masks(
     shot_dir: Path,
     interactive: bool = True,
     threshold: int = 40,
+    query_expiration: str | None = None,
+    query_spec_2: str | None = None,
 ):
     """
     OCR 結果(json) と SAM マスクを統合して、選択マスクを返す。
+    query_expiration: 同じ型番の行が複数あるとき、どの行かを有効期限で指定する(2026-12-04)。
+    query_spec_2: 同じく SPEC_2（漫画の巻数など）で行を指定する(2026-12-11)。
     """
-    results = match_text_to_mask_main(query, masks, shot_dir, threshold=threshold)
+    results = match_text_to_mask_main(query, masks, shot_dir, threshold=threshold,
+                                      query_expiration=query_expiration,
+                                      query_spec_2=query_spec_2)
 
     book_name = results[0]["name"] if results else None
 
@@ -662,211 +680,225 @@ _OCR_POLY_TRANSFORM_MODES = (
 )
 
 
-def _make_depth_reference_mask_from_ocr_info(
-    refine_info: dict | None,
-    image_shape: tuple[int, int],
-    selected_mask01: np.ndarray | None = None,
-    *,
-    min_intersection_px: int = 30,
-):
-    """
-    Depth中央値を求めるための参照領域を作る．
+# ==========================================================================
+# 【2026-12-14 コメントアウト・削除しないこと】
+# 2026-10-22 のマージ(d8fffbbe)前後で同名関数が1ファイル内に2回定義されていた。
+# Python では後の定義が優先されるため、それまではこちらが使われていた。
+# 前方の同名定義と1文字も違わない完全なコピー（書籍側・カテーテル側とも同じ中身）。
+# 前方の定義を残し、こちらをコメントアウトした（動作は変わらない）。
+# ==========================================================================
+# def _make_depth_reference_mask_from_ocr_info(
+#     refine_info: dict | None,
+#     image_shape: tuple[int, int],
+#     selected_mask01: np.ndarray | None = None,
+#     *,
+#     min_intersection_px: int = 30,
+# ):
+#     """
+#     Depth中央値を求めるための参照領域を作る．
+#
+#     基本方針:
+#       - OCRで選択された文字領域 polygon を使う．
+#       - ただし，対象SAMマスクとほとんど重ならない場合は使わない．
+#       - 参照領域は「OCR polygon ∩ selected mask」を優先する．
+#
+#     戻り値:
+#       reference_mask01, info
+#     """
+#     H, W = int(image_shape[0]), int(image_shape[1])
+#     info = {
+#         "used": False,
+#         "reason": "not initialized",
+#         "source": "none",
+#         "min_intersection_px": int(min_intersection_px),
+#     }
+#
+#     if not isinstance(refine_info, dict):
+#         info["reason"] = "refine_info is not dict"
+#         return None, info
+#
+#     selected_ocr = refine_info.get("selected_ocr_polygon")
+#     if not isinstance(selected_ocr, dict):
+#         info["reason"] = "selected_ocr_polygon not found"
+#         return None, info
+#
+#     poly = selected_ocr.get("poly")
+#     poly = _poly_from_any(poly)
+#     if poly is None:
+#         info["reason"] = "ocr polygon not found or invalid"
+#         return None, info
+#
+#     poly_mask = np.zeros((H, W), dtype=np.uint8)
+#     pts = np.asarray(poly, dtype=np.float32).reshape(-1, 2)
+#     pts[:, 0] = np.clip(pts[:, 0], 0, W - 1)
+#     pts[:, 1] = np.clip(pts[:, 1], 0, H - 1)
+#     cv2.fillConvexPoly(poly_mask, pts.astype(np.int32), 1)
+#
+#     poly_area = int(poly_mask.sum())
+#     if poly_area <= 0:
+#         info["reason"] = "empty ocr polygon mask"
+#         return None, info
+#
+#     if selected_mask01 is not None:
+#         selected_mask01 = (np.asarray(selected_mask01) > 0).astype(np.uint8)
+#         inter_mask = ((poly_mask > 0) & (selected_mask01 > 0)).astype(np.uint8)
+#         inter_area = int(inter_mask.sum())
+#     else:
+#         inter_mask = poly_mask
+#         inter_area = poly_area
+#
+#     info.update({
+#         "ocr_text": selected_ocr.get("text"),
+#         "ocr_transform_mode": selected_ocr.get("transform_mode"),
+#         "ocr_polygon_area_px": int(poly_area),
+#         "ocr_polygon_intersection_with_selected_mask_px": int(inter_area),
+#         "ocr_polygon": pts.astype(float).tolist(),
+#     })
+#
+#     if inter_area >= int(min_intersection_px):
+#         info.update({
+#             "used": True,
+#             "reason": "ok",
+#             "source": "selected_ocr_polygon_intersection_selected_mask",
+#             "reference_area_px": int(inter_area),
+#         })
+#         return inter_mask.astype(np.uint8), info
+#
+#     # selected maskとの交差が少なすぎる場合は，OCR polygon単体も危険なので使わない．
+#     info.update({
+#         "used": False,
+#         "reason": f"ocr polygon intersection too small: {inter_area}px",
+#         "source": "none",
+#         "reference_area_px": int(inter_area),
+#     })
+#     return None, info
 
-    基本方針:
-      - OCRで選択された文字領域 polygon を使う．
-      - ただし，対象SAMマスクとほとんど重ならない場合は使わない．
-      - 参照領域は「OCR polygon ∩ selected mask」を優先する．
 
-    戻り値:
-      reference_mask01, info
-    """
-    H, W = int(image_shape[0]), int(image_shape[1])
-    info = {
-        "used": False,
-        "reason": "not initialized",
-        "source": "none",
-        "min_intersection_px": int(min_intersection_px),
-    }
-
-    if not isinstance(refine_info, dict):
-        info["reason"] = "refine_info is not dict"
-        return None, info
-
-    selected_ocr = refine_info.get("selected_ocr_polygon")
-    if not isinstance(selected_ocr, dict):
-        info["reason"] = "selected_ocr_polygon not found"
-        return None, info
-
-    poly = selected_ocr.get("poly")
-    poly = _poly_from_any(poly)
-    if poly is None:
-        info["reason"] = "ocr polygon not found or invalid"
-        return None, info
-
-    poly_mask = np.zeros((H, W), dtype=np.uint8)
-    pts = np.asarray(poly, dtype=np.float32).reshape(-1, 2)
-    pts[:, 0] = np.clip(pts[:, 0], 0, W - 1)
-    pts[:, 1] = np.clip(pts[:, 1], 0, H - 1)
-    cv2.fillConvexPoly(poly_mask, pts.astype(np.int32), 1)
-
-    poly_area = int(poly_mask.sum())
-    if poly_area <= 0:
-        info["reason"] = "empty ocr polygon mask"
-        return None, info
-
-    if selected_mask01 is not None:
-        selected_mask01 = (np.asarray(selected_mask01) > 0).astype(np.uint8)
-        inter_mask = ((poly_mask > 0) & (selected_mask01 > 0)).astype(np.uint8)
-        inter_area = int(inter_mask.sum())
-    else:
-        inter_mask = poly_mask
-        inter_area = poly_area
-
-    info.update({
-        "ocr_text": selected_ocr.get("text"),
-        "ocr_transform_mode": selected_ocr.get("transform_mode"),
-        "ocr_polygon_area_px": int(poly_area),
-        "ocr_polygon_intersection_with_selected_mask_px": int(inter_area),
-        "ocr_polygon": pts.astype(float).tolist(),
-    })
-
-    if inter_area >= int(min_intersection_px):
-        info.update({
-            "used": True,
-            "reason": "ok",
-            "source": "selected_ocr_polygon_intersection_selected_mask",
-            "reference_area_px": int(inter_area),
-        })
-        return inter_mask.astype(np.uint8), info
-
-    # selected maskとの交差が少なすぎる場合は，OCR polygon単体も危険なので使わない．
-    info.update({
-        "used": False,
-        "reason": f"ocr polygon intersection too small: {inter_area}px",
-        "source": "none",
-        "reference_area_px": int(inter_area),
-    })
-    return None, info
-
-
-def save_masked_and_cropped(
-    rgb_bgr: np.ndarray,
-    depth_u16: np.ndarray,
-    mask01: np.ndarray,
-    outdir: Path,
-    stem: str,
-    z_tolerance_raw: int = 30,  # Z16値での許容幅（RealSense scale=0.001なら約±30mm）
-    depth_reference_mask01: np.ndarray | None = None,
-    depth_reference_name: str = "selected_mask",
-    return_info: bool = False,
-):
-    """
-    対象書籍のみの RGB/Depth を保存（背景0マスク ＋ 深度外れ値除去）．
-
-    Depth外れ値除去の基準値 z_med は，通常は選択マスク全体ではなく，
-    depth_reference_mask01 が与えられた場合はその領域内のDepth中央値から求める．
-    今回の用途では，OCR文字領域内のDepth中央値を渡す想定．
-    """
-    outdir.mkdir(parents=True, exist_ok=True)
-
-    mask01 = (np.asarray(mask01) > 0).astype(np.uint8)
-
-    # --- マスク適用（背景=0） ---
-    rgb_masked = rgb_bgr.copy()
-    rgb_masked[mask01 == 0] = 0
-
-    depth_masked = depth_u16.copy()
-    depth_masked[mask01 == 0] = 0  # まずマスク外を 0 にする
-
-    info = {
-        "used": False,
-        "reason": "not initialized",
-        "z_tolerance_raw": int(z_tolerance_raw),
-        "depth_reference_name_requested": str(depth_reference_name),
-        "depth_reference_source_used": None,
-        "reference_valid_depth_count": 0,
-        "selected_mask_valid_depth_count": int(np.count_nonzero(depth_masked > 0)),
-        "z_median_raw": None,
-        "z_min_keep_raw": None,
-        "z_max_keep_raw": None,
-        "removed_pixel_count": 0,
-        "remaining_pixel_count": int(np.count_nonzero(depth_masked > 0)),
-    }
-
-    selected_nonzero = depth_masked[depth_masked > 0]
-
-    # --- Depth中央値を求める参照領域を決める ---
-    ref_values = np.asarray([], dtype=depth_u16.dtype)
-    if depth_reference_mask01 is not None:
-        ref_mask = (np.asarray(depth_reference_mask01) > 0)
-        # OCR領域がマスク外まで広がる場合を避けるため，選択マスク内に制限する．
-        ref_valid = ref_mask & (mask01 > 0) & (depth_u16 > 0)
-        ref_values = depth_u16[ref_valid]
-        info["reference_valid_depth_count"] = int(ref_values.size)
-        info["depth_reference_source_used"] = str(depth_reference_name)
-
-    # OCR領域にDepthが十分なければ，従来どおり選択マスク全体へフォールバックする．
-    if ref_values.size < 10:
-        ref_values = selected_nonzero
-        info["depth_reference_source_used"] = "selected_mask_fallback"
-        info["reference_valid_depth_count"] = int(ref_values.size)
-        info["reference_fallback_reason"] = "reference mask has too few valid depth pixels"
-
-    if ref_values.size > 0:
-        z_med = int(np.median(ref_values))
-        z_min_keep = int(z_med - int(z_tolerance_raw))
-        z_max_keep = int(z_med + int(z_tolerance_raw))
-
-        before_count = int(np.count_nonzero(depth_masked > 0))
-
-        # 残したい領域（Trueが残す）
-        keep = (depth_masked >= z_min_keep) & (depth_masked <= z_max_keep)
-
-        # keep==False のところを 0 にする
-        depth_masked[~keep] = 0
-
-        after_count = int(np.count_nonzero(depth_masked > 0))
-        info.update({
-            "used": True,
-            "reason": "ok",
-            "z_median_raw": int(z_med),
-            "z_min_keep_raw": int(z_min_keep),
-            "z_max_keep_raw": int(z_max_keep),
-            "removed_pixel_count": int(before_count - after_count),
-            "remaining_pixel_count": int(after_count),
-            "remaining_ratio": float(after_count / max(before_count, 1)),
-        })
-
-        try:
-            info["reference_depth_raw_min"] = float(np.min(ref_values))
-            info["reference_depth_raw_p05"] = float(np.percentile(ref_values, 5))
-            info["reference_depth_raw_median"] = float(np.median(ref_values))
-            info["reference_depth_raw_p95"] = float(np.percentile(ref_values, 95))
-            info["reference_depth_raw_max"] = float(np.max(ref_values))
-        except Exception:
-            pass
-    else:
-        info["used"] = False
-        info["reason"] = "no valid depth in selected mask"
-
-    # --- ファイル保存 ---
-    cv2.imwrite(str(outdir / f"{stem}_rgb_masked.png"), rgb_masked)
-    np.save(outdir / f"{stem}_depth_masked.npy", depth_masked)
-
-    # 深度可視化（0 以外の範囲を 0–255 に正規化） ※外れ値除去後の結果を可視化
-    nonzero = depth_masked[depth_masked > 0]
-    if nonzero.size > 0:
-        zmin, zmax = int(nonzero.min()), int(nonzero.max())
-        zrange = max(1, zmax - zmin)
-        depth_vis = np.zeros_like(depth_masked, dtype=np.uint8)
-        depth_vis[depth_masked > 0] = (
-            (depth_masked[depth_masked > 0] - zmin) * 255 // zrange
-        ).astype(np.uint8)
-        cv2.imwrite(str(outdir / f"{stem}_depth_masked_vis.png"), depth_vis)
-
-    if return_info:
-        return depth_masked, info
-    return depth_masked  # ここで外れ値除去済みの depth を返す
+# ==========================================================================
+# 【2026-12-14 コメントアウト・削除しないこと】
+# 2026-10-22 のマージ(d8fffbbe)前後で同名関数が1ファイル内に2回定義されていた。
+# Python では後の定義が優先されるため、それまではこちらが使われていた。
+# 前方の同名定義と1文字も違わない完全なコピー（書籍側・カテーテル側とも同じ中身）。
+# 前方の定義を残し、こちらをコメントアウトした（動作は変わらない）。
+# ==========================================================================
+# def save_masked_and_cropped(
+#     rgb_bgr: np.ndarray,
+#     depth_u16: np.ndarray,
+#     mask01: np.ndarray,
+#     outdir: Path,
+#     stem: str,
+#     z_tolerance_raw: int = 30,  # Z16値での許容幅（RealSense scale=0.001なら約±30mm）
+#     depth_reference_mask01: np.ndarray | None = None,
+#     depth_reference_name: str = "selected_mask",
+#     return_info: bool = False,
+# ):
+#     """
+#     対象書籍のみの RGB/Depth を保存（背景0マスク ＋ 深度外れ値除去）．
+#
+#     Depth外れ値除去の基準値 z_med は，通常は選択マスク全体ではなく，
+#     depth_reference_mask01 が与えられた場合はその領域内のDepth中央値から求める．
+#     今回の用途では，OCR文字領域内のDepth中央値を渡す想定．
+#     """
+#     outdir.mkdir(parents=True, exist_ok=True)
+#
+#     mask01 = (np.asarray(mask01) > 0).astype(np.uint8)
+#
+#     # --- マスク適用（背景=0） ---
+#     rgb_masked = rgb_bgr.copy()
+#     rgb_masked[mask01 == 0] = 0
+#
+#     depth_masked = depth_u16.copy()
+#     depth_masked[mask01 == 0] = 0  # まずマスク外を 0 にする
+#
+#     info = {
+#         "used": False,
+#         "reason": "not initialized",
+#         "z_tolerance_raw": int(z_tolerance_raw),
+#         "depth_reference_name_requested": str(depth_reference_name),
+#         "depth_reference_source_used": None,
+#         "reference_valid_depth_count": 0,
+#         "selected_mask_valid_depth_count": int(np.count_nonzero(depth_masked > 0)),
+#         "z_median_raw": None,
+#         "z_min_keep_raw": None,
+#         "z_max_keep_raw": None,
+#         "removed_pixel_count": 0,
+#         "remaining_pixel_count": int(np.count_nonzero(depth_masked > 0)),
+#     }
+#
+#     selected_nonzero = depth_masked[depth_masked > 0]
+#
+#     # --- Depth中央値を求める参照領域を決める ---
+#     ref_values = np.asarray([], dtype=depth_u16.dtype)
+#     if depth_reference_mask01 is not None:
+#         ref_mask = (np.asarray(depth_reference_mask01) > 0)
+#         # OCR領域がマスク外まで広がる場合を避けるため，選択マスク内に制限する．
+#         ref_valid = ref_mask & (mask01 > 0) & (depth_u16 > 0)
+#         ref_values = depth_u16[ref_valid]
+#         info["reference_valid_depth_count"] = int(ref_values.size)
+#         info["depth_reference_source_used"] = str(depth_reference_name)
+#
+#     # OCR領域にDepthが十分なければ，従来どおり選択マスク全体へフォールバックする．
+#     if ref_values.size < 10:
+#         ref_values = selected_nonzero
+#         info["depth_reference_source_used"] = "selected_mask_fallback"
+#         info["reference_valid_depth_count"] = int(ref_values.size)
+#         info["reference_fallback_reason"] = "reference mask has too few valid depth pixels"
+#
+#     if ref_values.size > 0:
+#         z_med = int(np.median(ref_values))
+#         z_min_keep = int(z_med - int(z_tolerance_raw))
+#         z_max_keep = int(z_med + int(z_tolerance_raw))
+#
+#         before_count = int(np.count_nonzero(depth_masked > 0))
+#
+#         # 残したい領域（Trueが残す）
+#         keep = (depth_masked >= z_min_keep) & (depth_masked <= z_max_keep)
+#
+#         # keep==False のところを 0 にする
+#         depth_masked[~keep] = 0
+#
+#         after_count = int(np.count_nonzero(depth_masked > 0))
+#         info.update({
+#             "used": True,
+#             "reason": "ok",
+#             "z_median_raw": int(z_med),
+#             "z_min_keep_raw": int(z_min_keep),
+#             "z_max_keep_raw": int(z_max_keep),
+#             "removed_pixel_count": int(before_count - after_count),
+#             "remaining_pixel_count": int(after_count),
+#             "remaining_ratio": float(after_count / max(before_count, 1)),
+#         })
+#
+#         try:
+#             info["reference_depth_raw_min"] = float(np.min(ref_values))
+#             info["reference_depth_raw_p05"] = float(np.percentile(ref_values, 5))
+#             info["reference_depth_raw_median"] = float(np.median(ref_values))
+#             info["reference_depth_raw_p95"] = float(np.percentile(ref_values, 95))
+#             info["reference_depth_raw_max"] = float(np.max(ref_values))
+#         except Exception:
+#             pass
+#     else:
+#         info["used"] = False
+#         info["reason"] = "no valid depth in selected mask"
+#
+#     # --- ファイル保存 ---
+#     cv2.imwrite(str(outdir / f"{stem}_rgb_masked.png"), rgb_masked)
+#     np.save(outdir / f"{stem}_depth_masked.npy", depth_masked)
+#
+#     # 深度可視化（0 以外の範囲を 0–255 に正規化） ※外れ値除去後の結果を可視化
+#     nonzero = depth_masked[depth_masked > 0]
+#     if nonzero.size > 0:
+#         zmin, zmax = int(nonzero.min()), int(nonzero.max())
+#         zrange = max(1, zmax - zmin)
+#         depth_vis = np.zeros_like(depth_masked, dtype=np.uint8)
+#         depth_vis[depth_masked > 0] = (
+#             (depth_masked[depth_masked > 0] - zmin) * 255 // zrange
+#         ).astype(np.uint8)
+#         cv2.imwrite(str(outdir / f"{stem}_depth_masked_vis.png"), depth_vis)
+#
+#     if return_info:
+#         return depth_masked, info
+#     return depth_masked  # ここで外れ値除去済みの depth を返す
 
 def _build_offline_ocr_env():
     """OCR subprocessだけにPaddleX 3.3.12の確認済みoffline設定を適用する．"""
@@ -1546,6 +1578,12 @@ def start_ocr_subprocess(shot_dir: Path):
     """
     OCR_PY, OCR_SCRIPT = _resolve_ocr_subprocess_paths()
     env = _build_offline_ocr_env()
+    # 2026-12-11: 背表紙ごとの正立 OCR（per_mask_ocr.py 参照）。照合器と同じ設定を
+    # サブプロセスに渡す（試験スクリプトがモジュール変数を書き換えた場合も揃うように）。
+    from catheter import multikey_matcher as _mk
+    from . import per_mask_ocr
+    env["MULTIKEY_PER_MASK_OCR"] = _mk.PER_MASK_OCR_MODE
+    per_mask_ocr.prepare_for_ocr(Path(shot_dir))
 
     proc = subprocess.Popen(
         [OCR_PY, OCR_SCRIPT, str(shot_dir)],
@@ -1557,11 +1595,23 @@ def start_ocr_subprocess(shot_dir: Path):
     return proc
 
 
-def wait_ocr_subprocess(proc: subprocess.Popen, *, timeout: float | None = None) -> str:
+def wait_ocr_subprocess(proc: subprocess.Popen, *, timeout: float | None = None,
+                        masks=None) -> str:
     """
     OCR サブプロセスの終了待ち。
     正常終了しなければ例外を投げる。
+
+    masks（2026-12-11 追加）: 背表紙ごとの正立 OCR が有効なとき、SAM3 のマスクを渡すと
+    背表紙ごとに切り出して OCR サブプロセスに読ませる（per_mask_ocr.py 参照）。
+    渡さない呼び出し元では切り出しを省いた印を置くので、サブプロセスは待たずに終わる。
     """
+    from . import per_mask_ocr
+    shot_dir = Path(proc.args[2]) if isinstance(proc.args, (list, tuple)) and len(proc.args) > 2 else None
+    if shot_dir is not None and per_mask_ocr.enabled():
+        if masks is not None:
+            per_mask_ocr.prepare_crops(shot_dir, masks)
+        else:
+            per_mask_ocr.write_skip(shot_dir)
     try:
         stdout, _ = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -1572,6 +1622,8 @@ def wait_ocr_subprocess(proc: subprocess.Popen, *, timeout: float | None = None)
     if proc.returncode != 0:
         raise RuntimeError(f"OCR subprocess failed (code={proc.returncode}).\n{stdout}")
 
+    if shot_dir is not None and per_mask_ocr.enabled():
+        per_mask_ocr.finalize(shot_dir)
     return stdout or ""
 
 
@@ -2932,894 +2984,912 @@ def refine_mask_by_spine_column_length_after_depth(
     return (mask_after, depth_after, info) if return_info else (mask_after, depth_after)
 
 
-def estimate_book_width_from_filtered_mask_axis(
-    mask01: np.ndarray,
-    depth_masked: np.ndarray,
-    intr,
-    depth_scale: float,
-    column_info: dict | None,
-    refine_info: dict | None = None,
-    *,
-    width_percentiles: tuple[float, float] = (2.0, 98.0),
-    min_width_mm: float = 2.0,
-    max_width_mm: float = 150.0,
-):
-    """
-    m単位など任意実数座標用の連続run長計算。
-
-    画像[pixel]用のhelperはbin sizeを最低1.0に丸めるため、
-    a_bin_size_m=0.003 のようなm単位処理には使えない。
-    ここではbin_sizeを1.0に丸めず、最長のoccupied runを返す。
-    """
-    vals = np.asarray(values, dtype=np.float64).reshape(-1)
-    if vals.size <= 0:
-        return None
-
-    bin_size = max(float(bin_size), 1e-9)
-    gap_allow_bins = max(int(gap_allow_bins), 0)
-
-    bins = np.floor((vals - float(origin)) / bin_size).astype(np.int64)
-    if bins.size <= 0:
-        return None
-    uniq = np.unique(bins)
-    if uniq.size <= 0:
-        return None
-
-    best_start = int(uniq[0])
-    best_end = int(uniq[0])
-    cur_start = int(uniq[0])
-    cur_end = int(uniq[0])
-
-    for bb in uniq[1:]:
-        b = int(bb)
-        if b - cur_end <= gap_allow_bins + 1:
-            cur_end = b
-        else:
-            if (cur_end - cur_start) > (best_end - best_start):
-                best_start, best_end = cur_start, cur_end
-            cur_start = cur_end = b
-
-    if (cur_end - cur_start) > (best_end - best_start):
-        best_start, best_end = cur_start, cur_end
-
-    v_min = float(origin + best_start * bin_size)
-    v_max = float(origin + (best_end + 1) * bin_size)
-    in_run = (bins >= best_start) & (bins <= best_end)
-    span_min = float(np.min(vals))
-    span_max = float(np.max(vals))
-    span_len = float(max(0.0, span_max - span_min))
-    span_bin_count = max(1, int(np.floor((span_max - span_min) / bin_size)) + 1)
-    occupancy_density = float(uniq.size / max(span_bin_count, 1))
-
-    return {
-        "start_bin": int(best_start),
-        "end_bin": int(best_end),
-        "value_min": v_min,
-        "value_max": v_max,
-        "length": float(max(0.0, v_max - v_min)),
-        "point_count_in_run": int(np.count_nonzero(in_run)),
-        "occupied_bin_count": int(uniq.size),
-        "span_min": span_min,
-        "span_max": span_max,
-        "span_length": span_len,
-        "span_bin_count": int(span_bin_count),
-        "occupancy_density": float(occupancy_density),
-    }
-
-def refine_mask_by_spine_column_length_after_depth(
-    mask01: np.ndarray,
-    depth_masked: np.ndarray,
-    refine_info: dict | None,
-    image_shape: tuple[int, int],
-    *,
-    t_bin_size_px: float = 4.0,
-    s_bin_size_px: float = 5.0,
-    s_gap_allow_px: float = 24.0,
-    length_reference_percentile: float = 85.0,
-    min_length_ratio: float = 0.95,
-    relaxed_edge_length_ratio: float = 0.95,
-    min_points_per_t_bin: int = 6,
-    min_selected_t_bins: int = 2,
-    expand_selected_t_bins: int = 0,
-    s_margin_px: float = 0.0,
-    min_valid_keep_ratio: float = 0.35,
-    length_reference_mode: str = "robust_percentile",
-    seed_local_window_bins: int = 14,
-    bridge_gap_bins: int = 2,
-    max_seed_group_distance_bins: int = 4,
-    use_global_s_range: bool = False,
-    span_percentiles: tuple[float, float] = (2.0, 98.0),
-    min_occupancy_density: float = 0.0,
-    column_length_mode: str = "continuous_run",
-    min_run_point_ratio: float = 0.18,
-    use_seed_width_guard: bool = True,
-    seed_width_guard_scale: float = 1.10,
-    seed_width_mask_percentile: float = 2.0,
-    seed_width_low_percentile_min_median_ratio: float = 0.50,
-    seed_width_fallback_mode: str = "median",
-    seed_guard_center_mode: str = "mask_centroid",
-    seed_width_profile_s_percentiles: tuple[float, float] = (10.0, 90.0),
-    seed_width_profile_t_percentiles: tuple[float, float] = (2.0, 98.0),
-    min_seed_guard_width_px: float = 40.0,
-    max_seed_guard_width_px: float = 140.0,
-    one_sided_removal: bool = True,
-    one_sided_min_candidate_points: int = 30,
-    one_sided_score_margin_ratio: float = 1.05,
-    protect_ocr_extended_band: bool = True,
-    ocr_extended_protection_margin_px: float = 0.0,
-    ocr_extended_max_rescue_ratio: float = 0.55,
-    post_profile_side_suppression: bool = True,
-    post_profile_width_margin: float = 1.12,
-    post_profile_max_shrink_ratio: float = 0.22,
-    return_info: bool = False,
-):
-    """
-    Depth中央値±3cm補正後の有効点に対し，OCR文字領域の軸を使って側面部を除去する．
-
-    旧版との差分:
-      - OCR帯補正で直接maskを削ると，背表紙本体まで削るケースがあるため，
-        本関数ではOCR中心・OCR軸をseedとして用いる．
-      - global max * 0.9 は外れ値に引っ張られるため，85 percentile長を基準にする．
-      - shape_infoの width_median_px があれば，OCR seed 周辺の典型幅を背表紙コアとして推定する．
-      - 側面部は片側だけに見えるという前提を使い，削る側を1方向に限定する．
-        つまり，削除候補が多い側だけを削り，背表紙を挟んだ反対側の点群は保護する．
-      - さらに，選択OCR文字領域を背表紙方向axisへ延長した帯は信頼領域として保護する．
-        保護帯のnormal方向幅は，選択OCR polygonをaxis直交方向へ投影した幅そのものを使う．
-      - 採用したt列の中では，s方向の上下を再カットしない．
-    """
-    h, w = image_shape
-    mask01 = (np.asarray(mask01) > 0).astype(np.uint8)
-    depth_masked = np.asarray(depth_masked)
-    valid = (mask01 > 0) & (depth_masked > 0)
-    valid_count = int(np.count_nonzero(valid))
-
-    info = {
-        "used": False,
-        "reason": "",
-        "algorithm": "safe_seed_width_guard_after_depth_prefilter",
-        "valid_count_before": valid_count,
-        "t_bin_size_px": float(t_bin_size_px),
-        "s_bin_size_px": float(s_bin_size_px),
-        "s_gap_allow_px": float(s_gap_allow_px),
-        "length_reference_mode": str(length_reference_mode),
-        "length_reference_percentile": float(length_reference_percentile),
-        "span_percentiles": [float(span_percentiles[0]), float(span_percentiles[1])],
-        "column_length_mode": str(column_length_mode),
-        "min_run_point_ratio": float(min_run_point_ratio),
-        "min_length_ratio_requested": float(min_length_ratio),
-        "relaxed_edge_length_ratio_requested": float(relaxed_edge_length_ratio),
-        "min_points_per_t_bin": int(min_points_per_t_bin),
-        "min_selected_t_bins": int(min_selected_t_bins),
-        "expand_selected_t_bins": int(expand_selected_t_bins),
-        "min_valid_keep_ratio": float(min_valid_keep_ratio),
-        "seed_local_window_bins": int(seed_local_window_bins),
-        "bridge_gap_bins": int(bridge_gap_bins),
-        "max_seed_group_distance_bins": int(max_seed_group_distance_bins),
-        "use_seed_width_guard": bool(use_seed_width_guard),
-        "seed_width_guard_scale": float(seed_width_guard_scale),
-        "seed_width_mask_percentile": float(seed_width_mask_percentile),
-        "seed_width_low_percentile_min_median_ratio": float(seed_width_low_percentile_min_median_ratio),
-        "seed_width_fallback_mode": str(seed_width_fallback_mode),
-        "seed_guard_center_mode": str(seed_guard_center_mode),
-        "seed_width_profile_s_percentiles": [float(seed_width_profile_s_percentiles[0]), float(seed_width_profile_s_percentiles[1])],
-        "seed_width_profile_t_percentiles": [float(seed_width_profile_t_percentiles[0]), float(seed_width_profile_t_percentiles[1])],
-        "min_seed_guard_width_px": float(min_seed_guard_width_px),
-        "max_seed_guard_width_px": float(max_seed_guard_width_px),
-        "one_sided_removal": bool(one_sided_removal),
-        "one_sided_min_candidate_points": int(one_sided_min_candidate_points),
-        "one_sided_score_margin_ratio": float(one_sided_score_margin_ratio),
-        "protect_ocr_extended_band": bool(protect_ocr_extended_band),
-        "ocr_extended_protection_margin_px": float(ocr_extended_protection_margin_px),
-        "ocr_extended_max_rescue_ratio": float(ocr_extended_max_rescue_ratio),
-        "post_profile_side_suppression": bool(post_profile_side_suppression),
-        "post_profile_width_margin": float(post_profile_width_margin),
-        "post_profile_max_shrink_ratio": float(post_profile_max_shrink_ratio),
-        "note": "Depth補正後マスクに対してOCR軸のseed近傍幅を背表紙コアとして推定し，側面候補が多い片側だけを削る．反対側の点群と，選択OCR文字領域をaxis方向へ延長した保護帯は削らない．背表紙削りすぎを避けるためs方向には切らない．",
-    }
-
-    if valid_count < 50:
-        info["reason"] = "too few valid depth points"
-        return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
-
-    rinfo = refine_info or {}
-
-    # ===== 軸と中心の決定 =====
-    selected = rinfo.get("selected_ocr_polygon", {}) if isinstance(rinfo, dict) else {}
-    selected_poly = _poly_from_any(selected.get("poly")) if isinstance(selected, dict) else None
-
-    axis = None
-    center = None
-    axis_source = None
-    center_source = None
-    mask_axis = _mask_pca_axis(mask01)
-
-    if selected_poly is not None:
-        c_poly, axis_poly, short_len, long_len = _polygon_center_and_axis(selected_poly)
-        if axis_poly is not None and c_poly is not None:
-            axis, axis_kind = _choose_axis_consistent_with_mask(axis_poly, mask_axis)
-            axis = np.asarray(axis, dtype=np.float64).reshape(2)
-            center = np.asarray(c_poly, dtype=np.float64).reshape(2)
-            axis_source = f"selected_ocr_polygon_{axis_kind}"
-            center_source = "selected_ocr_polygon_center"
-            info["selected_ocr_text"] = selected.get("text")
-            info["selected_ocr_transform_mode"] = selected.get("transform_mode")
-            info["selected_ocr_poly"] = np.asarray(selected_poly, dtype=np.float32).tolist()
-            info["selected_ocr_short_len_px"] = None if short_len is None else float(short_len)
-            info["selected_ocr_long_len_px"] = None if long_len is None else float(long_len)
-            info["mask_pca_axis"] = None if mask_axis is None else [float(mask_axis[0]), float(mask_axis[1])]
-
-    if axis is None:
-        axis = rinfo.get("axis", None)
-        center = rinfo.get("ocr_center", None)
-        if axis is not None and center is not None:
-            axis = np.asarray(axis, dtype=np.float64).reshape(2)
-            center = np.asarray(center, dtype=np.float64).reshape(2)
-            axis_source = str(rinfo.get("axis_source", "refine_info_axis_fallback"))
-            center_source = "refine_info_ocr_center_fallback"
-
-    if axis is None or center is None:
-        axis = mask_axis
-        center = _mask_centroid(mask01)
-        axis_source = "mask_pca_fallback"
-        center_source = "mask_centroid_fallback"
-
-    if axis is None or center is None:
-        info["reason"] = "axis or center is unavailable"
-        return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
-
-    axis = np.asarray(axis, dtype=np.float64).reshape(2)
-    an = float(np.linalg.norm(axis))
-    if an < 1e-9:
-        info["reason"] = "invalid axis"
-        return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
-    axis = axis / an
-    normal = np.asarray([-axis[1], axis[0]], dtype=np.float64)
-    center = np.asarray(center, dtype=np.float64).reshape(2)
-
-    ys, xs = np.where(valid)
-    pts = np.stack([xs.astype(np.float64), ys.astype(np.float64)], axis=1)
-    rel = pts - center
-    s_coords = rel @ axis
-    t_coords = rel @ normal
-
-    t_bin_size_px = max(float(t_bin_size_px), 1.0)
-    t_min_all = float(np.min(t_coords))
-    t_max_all = float(np.max(t_coords))
-    s_min_all = float(np.min(s_coords))
-    s_max_all = float(np.max(s_coords))
-
-    n_t_bins = int(np.floor((t_max_all - t_min_all) / t_bin_size_px)) + 1
-    if n_t_bins < 1:
-        info["reason"] = "invalid t bin count"
-        return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
-
-    t_bins = np.floor((t_coords - t_min_all) / t_bin_size_px).astype(np.int32)
-    t_bins = np.clip(t_bins, 0, n_t_bins - 1)
-
-    # seed_t は，幅ガードを使わない場合はOCR文字領域中心を基準(0.0)にする．
-    # 幅ガードを使う場合は，OCR文字領域中心が背表紙中心からずれることがあるため，
-    # Depth補正後マスクの重心をnormal方向に投影した値を基準にする．
-    seed_t = 0.0
-    seed_t_source = "ocr_polygon_center"
-    mask_centroid_xy_for_seed = None
-    mask_centroid_t_for_seed = None
-    try:
-        mask_centroid_xy_for_seed = np.mean(pts, axis=0)
-        mask_centroid_t_for_seed = float(np.dot(mask_centroid_xy_for_seed - center, normal))
-    except Exception:
-        mask_centroid_xy_for_seed = None
-        mask_centroid_t_for_seed = None
-
-    center_mode = str(seed_guard_center_mode).lower()
-    if bool(use_seed_width_guard) and center_mode in {"mask_centroid", "mask_center", "valid_depth_mask_centroid"}:
-        if mask_centroid_t_for_seed is not None and np.isfinite(mask_centroid_t_for_seed):
-            seed_t = float(mask_centroid_t_for_seed)
-            seed_t_source = "valid_depth_mask_centroid"
-
-    seed_bin = int(np.floor((seed_t - t_min_all) / t_bin_size_px))
-    seed_bin = int(np.clip(seed_bin, 0, n_t_bins - 1))
-
-    # ===== 各t列のs方向長さを計算 =====
-    p_low = float(np.clip(float(span_percentiles[0]), 0.0, 49.0))
-    p_high = float(np.clip(float(span_percentiles[1]), 51.0, 100.0))
-    if p_high <= p_low:
-        p_low, p_high = 2.0, 98.0
-
-    column_records = []
-    lengths = np.zeros((n_t_bins,), dtype=np.float64)
-    counts = np.zeros((n_t_bins,), dtype=np.int32)
-
-    for b in range(n_t_bins):
-        idx = np.where(t_bins == b)[0]
-        count = int(idx.size)
-        counts[b] = count
-        rec = {
-            "t_bin": int(b),
-            "t_min": float(t_min_all + b * t_bin_size_px),
-            "t_max": float(t_min_all + (b + 1) * t_bin_size_px),
-            "t_center": float(t_min_all + (b + 0.5) * t_bin_size_px),
-            "point_count": count,
-            "length_px": 0.0,
-            "s_min": None,
-            "s_max": None,
-            "is_good": False,
-            "is_relaxed_good": False,
-            "is_seed_guard": False,
-            "is_selected": False,
-            "is_removed_candidate_side": False,
-            "is_opposite_side_protected": False,
-            "is_ocr_extended_protected": False,
-        }
-        if count >= max(3, int(min_points_per_t_bin)):
-            sv = s_coords[idx]
-
-            # 重要: ここでは単純な percentile span ではなく，
-            # s方向に「連続して存在している最長区間」を列長として使えるようにする．
-            # 左右の邪魔領域は，上下に点が散っていて percentile span だと長く見えることがあるため，
-            # continuous_run を使うと短い列として判定しやすくなる．
-            gap_allow_bins = int(round(float(s_gap_allow_px) / max(float(s_bin_size_px), 1.0)))
-            col_len_info = _column_length_record_for_s_values(
-                sv,
-                s_origin=float(s_min_all),
-                s_bin_size_px=float(s_bin_size_px),
-                gap_allow_bins=int(gap_allow_bins),
-                span_percentiles=(p_low, p_high),
-                min_occupancy_density=max(float(min_occupancy_density), 1e-6),
-            )
-
-            if col_len_info is not None:
-                mode = str(column_length_mode).lower()
-                run_length = float(col_len_info.get("run_length_px", col_len_info.get("length_px", 0.0)))
-                span_length = float(col_len_info.get("span_length_px", run_length))
-                effective_length = float(col_len_info.get("effective_length_px", run_length))
-
-                # 最長連続区間内の点数が少なすぎる場合は，ノイズ列として弱める．
-                point_count_in_run = int(col_len_info.get("point_count_in_run", 0))
-                run_point_ratio = float(point_count_in_run / max(count, 1))
-
-                if mode in {"continuous", "continuous_run", "longest_run", "run"}:
-                    length = run_length
-                    length_source = "continuous_run"
-                elif mode in {"span", "percentile_span", "percentile"}:
-                    length = span_length
-                    length_source = "percentile_span"
-                else:
-                    length = effective_length
-                    length_source = str(col_len_info.get("effective_source", "effective"))
-
-                if run_point_ratio < float(min_run_point_ratio):
-                    length = float(length * max(0.0, run_point_ratio / max(float(min_run_point_ratio), 1e-6)))
-                    length_source = f"{length_source}_downweighted_by_run_point_ratio"
-
-                lengths[b] = float(length)
-                rec.update({
-                    "length_px": float(length),
-                    "length_source": str(length_source),
-                    "s_min": float(col_len_info.get("effective_s_min", col_len_info.get("s_min", float(np.min(sv))))),
-                    "s_max": float(col_len_info.get("effective_s_max", col_len_info.get("s_max", float(np.max(sv))))),
-                    "raw_s_min": float(np.min(sv)),
-                    "raw_s_max": float(np.max(sv)),
-                    "run_length_px": float(run_length),
-                    "run_s_min": float(col_len_info.get("s_min", np.nan)),
-                    "run_s_max": float(col_len_info.get("s_max", np.nan)),
-                    "span_length_px": float(span_length),
-                    "span_s_min": float(col_len_info.get("span_s_min", np.nan)),
-                    "span_s_max": float(col_len_info.get("span_s_max", np.nan)),
-                    "occupied_bin_count": int(col_len_info.get("occupied_bin_count", 0)),
-                    "span_bin_count": int(col_len_info.get("span_bin_count", 0)),
-                    "occupancy_density": float(col_len_info.get("occupancy_density", 0.0)),
-                    "point_count_in_run": int(point_count_in_run),
-                    "run_point_ratio": float(run_point_ratio),
-                    "gap_allow_bins": int(gap_allow_bins),
-                })
-        column_records.append(rec)
-
-    positive = lengths[lengths > 0]
-    if positive.size < 2:
-        info["reason"] = "too few positive length columns"
-        return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
-
-    ref_percentile = float(np.clip(float(length_reference_percentile), 50.0, 100.0))
-    robust_reference = float(np.percentile(positive, ref_percentile))
-    global_max = float(np.max(positive))
-
-    # 呼び出し側が0.90を渡してきても，safe版では削りすぎ防止のため上限を設ける．
-    effective_min_ratio = float(min(float(min_length_ratio), 0.95))
-    effective_relaxed_ratio = float(min(float(relaxed_edge_length_ratio), 0.95))
-    core_threshold = float(robust_reference * effective_min_ratio)
-    relaxed_threshold = float(robust_reference * effective_relaxed_ratio)
-
-    good_bins = np.where((counts >= int(min_points_per_t_bin)) & (lengths >= core_threshold))[0].astype(np.int32)
-    relaxed_bins = np.where((counts >= max(3, int(min_points_per_t_bin) // 2)) & (lengths >= relaxed_threshold))[0].astype(np.int32)
-
-    def _groups(indices):
-        return _find_consecutive_groups(np.asarray(indices, dtype=np.int32))
-
-    def _dist_group_to_seed(g0: int, g1: int) -> int:
-        if g0 <= seed_bin <= g1:
-            return 0
-        return int(min(abs(seed_bin - g0), abs(seed_bin - g1)))
-
-    # ===== seed width guard =====
-    # shape_info の width_median_px は長手方向スライスの典型幅なので，
-    # 側面混入時でも背表紙本体の幅に比較的近い．
-    shape_info = rinfo.get("shape_rectangularity", {}) if isinstance(rinfo, dict) else {}
-    shape_width_median_px = None
-    if isinstance(shape_info, dict):
-        try:
-            val = float(shape_info.get("width_median_px", 0.0))
-            if np.isfinite(val) and val > 1.0:
-                shape_width_median_px = val
-        except Exception:
-            shape_width_median_px = None
-
-    seed_guard_used = False
-    seed_guard_half_width_px = None
-    seed_guard_width_source = None
-    seed_guard_base_width_px = None
-    seed_width_profile_info = {"used": False, "reason": "not evaluated"}
-    seed_guard_bins = np.array([], dtype=np.int32)
-    t_centers = np.asarray([float(r["t_center"]) for r in column_records], dtype=np.float64)
-
-    # ===== seed width guard 用の背表紙幅推定 =====
-    # 背表紙幅は，OCR短辺ではなくDepth補正後マスクのnormal方向幅を主基準にする．
-    # カメラ視点では側面部が混ざると幅が広がる方向に出やすいため，
-    # s方向スライスごとのnormal幅の低パーセンタイル（デフォルト2%）を使う．
-    mask_width_percentile_px = None
-    try:
-        sp0, sp1 = float(seed_width_profile_s_percentiles[0]), float(seed_width_profile_s_percentiles[1])
-        sp0 = float(np.clip(sp0, 0.0, 49.0))
-        sp1 = float(np.clip(sp1, 51.0, 100.0))
-        tp0, tp1 = float(seed_width_profile_t_percentiles[0]), float(seed_width_profile_t_percentiles[1])
-        tp0 = float(np.clip(tp0, 0.0, 49.0))
-        tp1 = float(np.clip(tp1, 51.0, 100.0))
-        s0_prof, s1_prof = np.percentile(s_coords, [sp0, sp1])
-        if np.isfinite(s0_prof) and np.isfinite(s1_prof) and s1_prof > s0_prof:
-            n_s_bins = max(8, min(100, int(round((float(s1_prof) - float(s0_prof)) / max(float(s_bin_size_px), 1.0)))))
-            edges = np.linspace(float(s0_prof), float(s1_prof), n_s_bins + 1)
-            widths = []
-            for bi in range(n_s_bins):
-                m = (s_coords >= edges[bi]) & (s_coords < edges[bi + 1])
-                if int(np.count_nonzero(m)) < max(8, int(min_points_per_t_bin)):
-                    continue
-                tq0, tq1 = np.percentile(t_coords[m], [tp0, tp1])
-                width_i = float(max(0.0, float(tq1) - float(tq0)))
-                if np.isfinite(width_i) and width_i > 1.0:
-                    widths.append(width_i)
-            if len(widths) >= 4:
-                widths_np = np.asarray(widths, dtype=np.float64)
-                wp = float(np.clip(float(seed_width_mask_percentile), 0.0, 100.0))
-                raw_width_percentile_px = float(np.percentile(widths_np, wp))
-                width_median_px = float(np.median(widths_np))
-                width_p10_px = float(np.percentile(widths_np, 10.0))
-                width_p15_px = float(np.percentile(widths_np, 15.0))
-                width_p20_px = float(np.percentile(widths_np, 20.0))
-                width_p85_px = float(np.percentile(widths_np, 85.0))
-                width_p95_px = float(np.percentile(widths_np, 95.0))
-
-                min_ratio = float(seed_width_low_percentile_min_median_ratio)
-                min_ratio = float(np.clip(min_ratio, 0.0, 1.0))
-                selected_width_px = raw_width_percentile_px
-                width_selection_reason = "raw_low_percentile"
-
-                # 2%タイルがDepth欠け・局所ノイズで極端に小さく出る場合がある．
-                # その場合は2%タイルを捨て，中央値または指定パーセンタイルにフォールバックする．
-                if (not np.isfinite(selected_width_px)) or selected_width_px <= 1.0 or selected_width_px < min_ratio * width_median_px:
-                    mode = str(seed_width_fallback_mode).lower()
-                    if mode in {"p10", "percentile10", "10"}:
-                        selected_width_px = width_p10_px
-                        width_selection_reason = f"fallback_p10_raw_p{wp:.1f}_lt_{min_ratio:.2f}x_median"
-                    elif mode in {"p15", "percentile15", "15"}:
-                        selected_width_px = width_p15_px
-                        width_selection_reason = f"fallback_p15_raw_p{wp:.1f}_lt_{min_ratio:.2f}x_median"
-                    elif mode in {"p20", "percentile20", "20"}:
-                        selected_width_px = width_p20_px
-                        width_selection_reason = f"fallback_p20_raw_p{wp:.1f}_lt_{min_ratio:.2f}x_median"
-                    else:
-                        selected_width_px = width_median_px
-                        width_selection_reason = f"fallback_median_raw_p{wp:.1f}_lt_{min_ratio:.2f}x_median"
-
-                mask_width_percentile_px = float(selected_width_px)
-                seed_width_profile_info = {
-                    "used": True,
-                    "reason": "ok",
-                    "method": "s_slice_normal_width_low_percentile_with_median_fallback",
-                    "width_percentile_px": float(mask_width_percentile_px),
-                    "width_selected_px": float(mask_width_percentile_px),
-                    "width_selection_reason": str(width_selection_reason),
-                    "width_raw_percentile_px": float(raw_width_percentile_px),
-                    "width_percentile": float(wp),
-                    "width_median_px": float(width_median_px),
-                    "width_p10_px": float(width_p10_px),
-                    "width_p15_px": float(width_p15_px),
-                    "width_p20_px": float(width_p20_px),
-                    "width_p85_px": float(width_p85_px),
-                    "width_p95_px": float(width_p95_px),
-                    "width_min_px": float(np.min(widths_np)),
-                    "width_max_px": float(np.max(widths_np)),
-                    "valid_slice_count": int(len(widths_np)),
-                    "low_percentile_min_median_ratio": float(min_ratio),
-                    "fallback_mode": str(seed_width_fallback_mode),
-                    "s_percentiles": [float(sp0), float(sp1)],
-                    "t_percentiles_per_slice": [float(tp0), float(tp1)],
-                }
-            else:
-                seed_width_profile_info = {
-                    "used": False,
-                    "reason": f"too few valid width slices: {len(widths)}",
-                }
-    except Exception as e:
-        seed_width_profile_info = {"used": False, "reason": f"error: {e}"}
-
-    if bool(use_seed_width_guard):
-        if mask_width_percentile_px is not None and np.isfinite(mask_width_percentile_px) and mask_width_percentile_px > 1.0:
-            seed_guard_base_width_px = float(mask_width_percentile_px)
-            width_reason = seed_width_profile_info.get("width_selection_reason") if isinstance(seed_width_profile_info, dict) else None
-            if width_reason:
-                seed_guard_width_source = f"mask_width_p{float(seed_width_mask_percentile):.1f}_{width_reason}"
-            else:
-                seed_guard_width_source = f"mask_width_p{float(seed_width_mask_percentile):.1f}"
-        elif shape_width_median_px is not None:
-            seed_guard_base_width_px = float(shape_width_median_px)
-            seed_guard_width_source = "shape_width_median_fallback"
-
-    if bool(use_seed_width_guard) and seed_guard_base_width_px is not None:
-        seed_guard_width_px = float(seed_guard_base_width_px) * float(seed_width_guard_scale)
-        seed_guard_width_px = float(max(seed_guard_width_px, float(min_seed_guard_width_px)))
-        seed_guard_width_px = float(min(seed_guard_width_px, float(max_seed_guard_width_px)))
-        seed_guard_half_width_px = 0.5 * seed_guard_width_px
-
-        guard = np.abs(t_centers - seed_t) <= seed_guard_half_width_px
-        guard &= counts >= max(3, int(min_points_per_t_bin) // 2)
-
-        seed_guard_bins = np.where(guard)[0].astype(np.int32)
-        if seed_guard_bins.size >= int(min_selected_t_bins):
-            seed_guard_used = True
-
-    if seed_guard_used:
-        # guard内のうち，seedに最も近い連続groupのみ残す．
-        groups = _groups(seed_guard_bins)
-        best_group = min(groups, key=lambda g: _dist_group_to_seed(int(g[0]), int(g[1]))) if groups else None
-        if best_group is None:
-            info["reason"] = "failed to select seed guard group"
-            return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
-        g0, g1 = int(best_group[0]), int(best_group[1])
-        keep_bin_indices = np.arange(g0, g1 + 1, dtype=np.int32)
-        reference_source = "shape_width_median_seed_guard"
-    else:
-        # width guardが使えない場合のみ，長さ閾値に基づくseed近傍グループを使う．
-        candidate_bins = relaxed_bins if relaxed_bins.size > 0 else good_bins
-        groups = _groups(candidate_bins)
-        if not groups:
-            info.update({
-                "reason": "no candidate bins from length threshold; reverted to depth-filtered mask",
-                "global_max_length_px": global_max,
-                "robust_reference_length_px": robust_reference,
-                "core_threshold_px": core_threshold,
-                "relaxed_threshold_px": relaxed_threshold,
-                "seed_bin": int(seed_bin),
-            })
-            return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
-
-        best_group = None
-        best_score = -1e18
-        for g0_, g1_ in groups:
-            g0_, g1_ = int(g0_), int(g1_)
-            dist = _dist_group_to_seed(g0_, g1_)
-            width_bins = int(g1_ - g0_ + 1)
-            mean_len = float(np.mean(lengths[g0_:g1_ + 1]))
-            score = -100.0 * float(dist) + 2.0 * float(width_bins) + 0.01 * mean_len
-            if score > best_score:
-                best_score = score
-                best_group = (g0_, g1_)
-        if best_group is None:
-            info["reason"] = "failed to select seed group"
-            return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
-
-        g0, g1 = best_group
-        g0 = max(0, int(g0) - int(expand_selected_t_bins))
-        g1 = min(n_t_bins - 1, int(g1) + int(expand_selected_t_bins))
-        keep_bin_indices = np.arange(g0, g1 + 1, dtype=np.int32)
-        reference_source = "relaxed_length_seed_group"
-
-    selected_bin_count = int(g1 - g0 + 1)
-    if selected_bin_count < int(min_selected_t_bins):
-        info.update({
-            "reason": "selected t group is too narrow; reverted to depth-filtered mask",
-            "selected_group": [int(g0), int(g1)],
-            "selected_bin_count": selected_bin_count,
-        })
-        return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
-
-    # ===== OCR文字領域をaxis方向へ延長した保護帯 =====
-    # 選択OCR polygonを，採用したaxisとnormalで見たときのnormal方向範囲を使う．
-    # s方向には制限を設けないため，Depth補正後マスク全体の端まで延長された帯になる．
-    # この帯に入る有効点は，片側側面除去の削除候補になっても必ず残す．
-    ocr_extended_protection_used = False
-    ocr_protection_point = np.zeros((pts.shape[0],), dtype=bool)
-    ocr_protected_bins = np.zeros((n_t_bins,), dtype=bool)
-    ocr_protection_t_min = None
-    ocr_protection_t_max = None
-    ocr_protection_width_px = None
-    ocr_protection_margin = float(max(0.0, float(ocr_extended_protection_margin_px)))
-
-    if bool(protect_ocr_extended_band) and selected_poly is not None:
-        try:
-            poly_pts = np.asarray(selected_poly, dtype=np.float64).reshape(-1, 2)
-            if poly_pts.shape[0] >= 4:
-                poly_t = (poly_pts - center) @ normal
-                t0 = float(np.min(poly_t) - ocr_protection_margin)
-                t1 = float(np.max(poly_t) + ocr_protection_margin)
-                if np.isfinite(t0) and np.isfinite(t1) and (t1 - t0) > 1.0:
-                    ocr_protection_t_min = t0
-                    ocr_protection_t_max = t1
-                    ocr_protection_width_px = float(t1 - t0)
-                    ocr_protection_point = (t_coords >= t0) & (t_coords <= t1)
-                    # 可視化・ログ用に，保護帯と重なるt-binも記録する．実際の保護はpoint単位で行う．
-                    for b in range(n_t_bins):
-                        bt0 = float(t_min_all + b * t_bin_size_px)
-                        bt1 = float(t_min_all + (b + 1) * t_bin_size_px)
-                        if bt1 >= t0 and bt0 <= t1:
-                            ocr_protected_bins[b] = True
-                    ocr_extended_protection_used = bool(np.count_nonzero(ocr_protection_point) > 0)
-        except Exception as e:
-            info["ocr_extended_protection_error"] = str(e)
-
-    # ===== 片側側面除去 =====
-    # 側面は背表紙の片側にしか見えない，という物理的制約を利用する．
-    # まず seed_guard/列長から背表紙コア [g0, g1] を推定し，
-    # その外側にある削除候補が t<0 側に多いか，t>0 側に多いかを判定する．
-    # その後，削除候補が多い側だけを削り，反対側の点群は保護する．
-    negative_bins = np.arange(0, max(0, int(g0)), dtype=np.int32)
-    positive_bins = np.arange(min(n_t_bins, int(g1) + 1), n_t_bins, dtype=np.int32)
-
-    negative_candidate_points = int(np.sum(counts[negative_bins])) if negative_bins.size > 0 else 0
-    positive_candidate_points = int(np.sum(counts[positive_bins])) if positive_bins.size > 0 else 0
-    negative_candidate_length_sum = float(np.sum(lengths[negative_bins])) if negative_bins.size > 0 else 0.0
-    positive_candidate_length_sum = float(np.sum(lengths[positive_bins])) if positive_bins.size > 0 else 0.0
-
-    # 点数を主スコアにしつつ，長く伸びている外側列も少し評価する．
-    # これにより「外側に多く残っている側」を側面候補として選ぶ．
-    negative_side_score = float(negative_candidate_points) + 0.02 * negative_candidate_length_sum
-    positive_side_score = float(positive_candidate_points) + 0.02 * positive_candidate_length_sum
-
-    side_removal_used = False
-    remove_side = None
-    protected_side = None
-    side_decision_ambiguous = False
-
-    keep_bins = np.zeros((n_t_bins,), dtype=bool)
-    core_bins = np.zeros((n_t_bins,), dtype=bool)
-    core_bins[keep_bin_indices] = True
-
-    total_outside_points = negative_candidate_points + positive_candidate_points
-    if bool(one_sided_removal) and total_outside_points >= int(one_sided_min_candidate_points):
-        min_score = min(negative_side_score, positive_side_score)
-        max_score = max(negative_side_score, positive_side_score)
-        ratio = float(max_score / max(min_score, 1e-6))
-        side_decision_ambiguous = bool(ratio < float(one_sided_score_margin_ratio))
-
-        if positive_side_score >= negative_side_score:
-            # t正側に側面候補が多い → t正側のみ削る．t負側は保護する．
-            remove_side = "positive"
-            protected_side = "negative"
-            keep_bins[: int(g1) + 1] = True
-            side_removal_used = True
-        else:
-            # t負側に側面候補が多い → t負側のみ削る．t正側は保護する．
-            remove_side = "negative"
-            protected_side = "positive"
-            keep_bins[int(g0):] = True
-            side_removal_used = True
-    else:
-        # 外側候補が少ない場合は，従来どおりコアだけを使う．
-        # ここに来る場合，そもそも側面候補が少ないと判断している．
-        keep_bins[keep_bin_indices] = True
-
-    keep_point_before_ocr_protection = keep_bins[t_bins]
-    removed_candidate_before_ocr_protection = ~keep_point_before_ocr_protection
-
-    # OCR延長帯保護は背表紙文字帯を守るために有効だが、
-    # ケース4のように側面候補を大量に救済すると側面が残る。
-    # そのため、削除候補のうちOCR保護で救済される割合が大きすぎる場合は、
-    # 削除候補側のOCR救済を無効化する。すでにkeepされているcore内は影響しない。
-    raw_rescue_mask = removed_candidate_before_ocr_protection & ocr_protection_point
-    raw_rescue_count = int(np.count_nonzero(raw_rescue_mask))
-    removed_candidate_count_before_ocr = int(np.count_nonzero(removed_candidate_before_ocr_protection))
-    rescue_ratio = float(raw_rescue_count / max(removed_candidate_count_before_ocr, 1))
-    ocr_protection_limited = False
-    ocr_protection_limit_reason = None
-    effective_ocr_protection_point = ocr_protection_point.copy()
-    if ocr_extended_protection_used and removed_candidate_count_before_ocr >= int(one_sided_min_candidate_points):
-        if rescue_ratio > float(ocr_extended_max_rescue_ratio):
-            # candidate側だけ救済しない。core内は元々keepなので保護不要。
-            effective_ocr_protection_point = ocr_protection_point & keep_point_before_ocr_protection
-            ocr_protection_limited = True
-            ocr_protection_limit_reason = (
-                f"OCR extended protection rescued too many candidate-side points: "
-                f"rescue_ratio={rescue_ratio:.3f} > {float(ocr_extended_max_rescue_ratio):.3f}"
-            )
-
-    if ocr_extended_protection_used:
-        keep_point = keep_point_before_ocr_protection | effective_ocr_protection_point
-    else:
-        keep_point = keep_point_before_ocr_protection
-
-    rescued_by_ocr_protection_count = int(np.count_nonzero(removed_candidate_before_ocr_protection & effective_ocr_protection_point))
-    ocr_protected_point_count = int(np.count_nonzero(effective_ocr_protection_point))
-
-    mask_after = np.zeros_like(mask01, dtype=np.uint8)
-    mask_after[ys[keep_point], xs[keep_point]] = 1
-
-    # 極小孤立成分のみ除去．強くすると背表紙が欠けるため弱くする．
-    mask_after, component_info = _filter_small_components(mask_after, min_area_ratio=0.0002)
-
-    # component filter で保護帯の点が落ちた場合は再度救済する．
-    # OCR文字領域をaxis方向に延長した帯は信頼領域として扱うため，最終出力でも削らない．
-    if ocr_extended_protection_used:
-        protected_after_component = np.zeros_like(mask01, dtype=np.uint8)
-        protected_after_component[ys[effective_ocr_protection_point], xs[effective_ocr_protection_point]] = 1
-        mask_after = ((mask_after > 0) | (protected_after_component > 0)).astype(np.uint8)
-
-    profile_side_suppression_info = {"used": False, "reason": "disabled"}
-    if bool(post_profile_side_suppression):
-        try:
-            mask_profile, profile_side_suppression_info = _suppress_side_protrusions_axis_profile(
-                mask_after,
-                axis=axis,
-                center=center,
-                bin_size_px=8.0,
-                profile_width_margin=float(post_profile_width_margin),
-                min_profile_half_width_px=14.0,
-                max_profile_shrink_ratio=float(post_profile_max_shrink_ratio),
-            )
-            if isinstance(profile_side_suppression_info, dict) and profile_side_suppression_info.get("used"):
-                mask_after = mask_profile.astype(np.uint8)
-                # OCR保護が制限されていない場合だけ、最終的に保護点を戻す。
-                # 制限されたケースでは、側面候補を守りすぎないことを優先する。
-                if ocr_extended_protection_used and not ocr_protection_limited:
-                    protected_after_profile = np.zeros_like(mask01, dtype=np.uint8)
-                    protected_after_profile[ys[effective_ocr_protection_point], xs[effective_ocr_protection_point]] = 1
-                    mask_after = ((mask_after > 0) | (protected_after_profile > 0)).astype(np.uint8)
-        except Exception as e:
-            profile_side_suppression_info = {"used": False, "reason": f"error: {e}"}
-
-    depth_after = depth_masked.copy()
-    depth_after[mask_after == 0] = 0
-
-    valid_after_count = int(np.count_nonzero(depth_after > 0))
-    valid_keep_ratio = float(valid_after_count / max(valid_count, 1))
-
-    set_good = set(int(v) for v in good_bins.tolist())
-    set_relaxed = set(int(v) for v in relaxed_bins.tolist())
-    set_guard = set(int(v) for v in seed_guard_bins.tolist())
-    set_ocr_protected = set(int(v) for v in np.where(ocr_protected_bins)[0].tolist())
-
-    for rec in column_records:
-        b = int(rec["t_bin"])
-        rec["is_good"] = bool(b in set_good)
-        rec["is_relaxed_good"] = bool(b in set_relaxed)
-        rec["is_seed_guard"] = bool(b in set_guard)
-        rec["is_selected"] = bool(keep_bins[b])
-        rec["is_ocr_extended_protected"] = bool(b in set_ocr_protected)
-        if remove_side == "negative":
-            rec["is_removed_candidate_side"] = bool(b < int(g0))
-            rec["is_opposite_side_protected"] = bool(b > int(g1))
-        elif remove_side == "positive":
-            rec["is_removed_candidate_side"] = bool(b > int(g1))
-            rec["is_opposite_side_protected"] = bool(b < int(g0))
-        else:
-            rec["is_removed_candidate_side"] = False
-            rec["is_opposite_side_protected"] = False
-
-    info.update({
-        "used": True,
-        "reason": "ok",
-        "axis_source": axis_source,
-        "center_source": center_source,
-        "axis": [float(axis[0]), float(axis[1])],
-        "normal": [float(normal[0]), float(normal[1])],
-        "center": [float(center[0]), float(center[1])],
-        "t_min_all": float(t_min_all),
-        "t_max_all": float(t_max_all),
-        "s_min_all": float(s_min_all),
-        "s_max_all": float(s_max_all),
-        "n_t_bins": int(n_t_bins),
-        "seed_t": float(seed_t),
-        "seed_bin": int(seed_bin),
-        "global_max_length_px": float(global_max),
-        "max_length_px": float(global_max),
-        "robust_reference_length_px": float(robust_reference),
-        "reference_length_px": float(robust_reference),
-        "reference_source": reference_source,
-        "core_threshold_px": float(core_threshold),
-        "relaxed_threshold_px": float(relaxed_threshold),
-        "length_threshold_px": float(relaxed_threshold),
-        "effective_min_length_ratio": float(effective_min_ratio),
-        "effective_relaxed_edge_length_ratio": float(effective_relaxed_ratio),
-        "shape_width_median_px": None if shape_width_median_px is None else float(shape_width_median_px),
-        "seed_width_profile_info": seed_width_profile_info,
-        "seed_guard_width_source": seed_guard_width_source,
-        "seed_guard_base_width_px": None if seed_guard_base_width_px is None else float(seed_guard_base_width_px),
-        "seed_guard_used": bool(seed_guard_used),
-        "seed_guard_half_width_px": None if seed_guard_half_width_px is None else float(seed_guard_half_width_px),
-        "seed_guard_width_px": None if seed_guard_half_width_px is None else float(2.0 * seed_guard_half_width_px),
-        "good_bins": [int(v) for v in good_bins.tolist()],
-        "relaxed_bins": [int(v) for v in relaxed_bins.tolist()],
-        "seed_guard_bins": [int(v) for v in seed_guard_bins.tolist()],
-        "one_sided_removal_used": bool(side_removal_used),
-        "remove_side": remove_side,
-        "protected_side": protected_side,
-        "opposite_side_protected": bool(side_removal_used),
-        "side_decision_ambiguous": bool(side_decision_ambiguous),
-        "ocr_extended_protection_used": bool(ocr_extended_protection_used),
-        "ocr_extended_protection_t_min": None if ocr_protection_t_min is None else float(ocr_protection_t_min),
-        "ocr_extended_protection_t_max": None if ocr_protection_t_max is None else float(ocr_protection_t_max),
-        "ocr_extended_protection_width_px": None if ocr_protection_width_px is None else float(ocr_protection_width_px),
-        "ocr_extended_protection_margin_px": float(ocr_protection_margin),
-        "ocr_extended_protected_point_count": int(ocr_protected_point_count),
-        "rescued_by_ocr_extended_protection_count": int(rescued_by_ocr_protection_count),
-        "ocr_extended_raw_rescue_count": int(raw_rescue_count),
-        "ocr_extended_raw_rescue_ratio": float(rescue_ratio),
-        "ocr_extended_protection_limited": bool(ocr_protection_limited),
-        "ocr_extended_protection_limit_reason": ocr_protection_limit_reason,
-        "removed_candidate_count_before_ocr_protection": int(removed_candidate_count_before_ocr),
-        "post_profile_side_suppression_info": profile_side_suppression_info,
-        "seed_t_source": str(seed_t_source),
-        "mask_centroid_t_for_seed": None if mask_centroid_t_for_seed is None else float(mask_centroid_t_for_seed),
-        "ocr_extended_protected_bins": [int(v) for v in np.where(ocr_protected_bins)[0].tolist()],
-        "negative_candidate_points": int(negative_candidate_points),
-        "positive_candidate_points": int(positive_candidate_points),
-        "negative_candidate_length_sum": float(negative_candidate_length_sum),
-        "positive_candidate_length_sum": float(positive_candidate_length_sum),
-        "negative_side_score": float(negative_side_score),
-        "positive_side_score": float(positive_side_score),
-        "core_group": [int(g0), int(g1)],
-        "core_t_min": float(t_min_all + g0 * t_bin_size_px),
-        "core_t_max": float(t_min_all + (g1 + 1) * t_bin_size_px),
-        "groups": [[int(a), int(b)] for a, b in _groups(keep_bin_indices)],
-        "selected_group": [int(g0), int(g1)],
-        "selected_group_distance_from_seed_bins": int(_dist_group_to_seed(g0, g1)),
-        "selected_bin_count": int(selected_bin_count),
-        "selected_t_min": float(t_min_all + g0 * t_bin_size_px),
-        "selected_t_max": float(t_min_all + (g1 + 1) * t_bin_size_px),
-        "valid_count_after": int(valid_after_count),
-        "valid_keep_ratio": float(valid_keep_ratio),
-        "component_filter": component_info,
-        "column_records": [
-            {
-                "t_bin": int(r["t_bin"]),
-                "point_count": int(r["point_count"]),
-                "length_px": float(r["length_px"]),
-                "s_min": None if r.get("s_min") is None else float(r["s_min"]),
-                "s_max": None if r.get("s_max") is None else float(r["s_max"]),
-                "length_source": r.get("length_source"),
-                "run_length_px": None if r.get("run_length_px") is None else float(r["run_length_px"]),
-                "span_length_px": None if r.get("span_length_px") is None else float(r["span_length_px"]),
-                "run_point_ratio": None if r.get("run_point_ratio") is None else float(r["run_point_ratio"]),
-                "occupancy_density": None if r.get("occupancy_density") is None else float(r["occupancy_density"]),
-                "point_count_in_run": None if r.get("point_count_in_run") is None else int(r["point_count_in_run"]),
-                "gap_allow_bins": None if r.get("gap_allow_bins") is None else int(r["gap_allow_bins"]),
-                "is_good": bool(r.get("is_good", False)),
-                "is_relaxed_good": bool(r.get("is_relaxed_good", False)),
-                "is_seed_guard": bool(r.get("is_seed_guard", False)),
-                "is_selected": bool(r.get("is_selected", False)),
-                "is_removed_candidate_side": bool(r.get("is_removed_candidate_side", False)),
-                "is_opposite_side_protected": bool(r.get("is_opposite_side_protected", False)),
-                "is_ocr_extended_protected": bool(r.get("is_ocr_extended_protected", False)),
-            }
-            for r in column_records
-        ],
-    })
-
-    if valid_keep_ratio < float(min_valid_keep_ratio):
-        info["used"] = False
-        info["reason"] = f"too much valid depth removed: valid_keep_ratio={valid_keep_ratio:.3f}; reverted to depth-filtered mask"
-        info["valid_count_after"] = valid_count
-        info["valid_keep_ratio"] = 1.0
-        return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
-
-    return (mask_after, depth_after, info) if return_info else (mask_after, depth_after)
+# ==========================================================================
+# 【2026-12-14 コメントアウト・削除しないこと】
+# 2026-10-22 のマージ(d8fffbbe)前後で同名関数が1ファイル内に2回定義されていた。
+# Python では後の定義が優先されるため、それまではこちらが使われていた。
+# 【注意】この定義は壊れている：関数名・引数は幅推定のものだが、本体は
+# _longest_occupied_metric_segment の本体のコピーで、未定義の values / origin /
+# bin_size / gap_allow_bins を参照するため、呼ばれると NameError になる。
+# 前方の正しい定義（書籍・カテーテル共通の中身）を有効にするためコメントアウトした。
+# 影響：_run_recognition_core_like_offline / _estimate_width_mm_for_debug の
+# 幅推定分岐だけ。本番の出庫認識(get_book_points_sam3_refined_*)はこの関数を使わない。
+# ==========================================================================
+# def estimate_book_width_from_filtered_mask_axis(
+#     mask01: np.ndarray,
+#     depth_masked: np.ndarray,
+#     intr,
+#     depth_scale: float,
+#     column_info: dict | None,
+#     refine_info: dict | None = None,
+#     *,
+#     width_percentiles: tuple[float, float] = (2.0, 98.0),
+#     min_width_mm: float = 2.0,
+#     max_width_mm: float = 150.0,
+# ):
+#     """
+#     m単位など任意実数座標用の連続run長計算。
+#
+#     画像[pixel]用のhelperはbin sizeを最低1.0に丸めるため、
+#     a_bin_size_m=0.003 のようなm単位処理には使えない。
+#     ここではbin_sizeを1.0に丸めず、最長のoccupied runを返す。
+#     """
+#     vals = np.asarray(values, dtype=np.float64).reshape(-1)
+#     if vals.size <= 0:
+#         return None
+#
+#     bin_size = max(float(bin_size), 1e-9)
+#     gap_allow_bins = max(int(gap_allow_bins), 0)
+#
+#     bins = np.floor((vals - float(origin)) / bin_size).astype(np.int64)
+#     if bins.size <= 0:
+#         return None
+#     uniq = np.unique(bins)
+#     if uniq.size <= 0:
+#         return None
+#
+#     best_start = int(uniq[0])
+#     best_end = int(uniq[0])
+#     cur_start = int(uniq[0])
+#     cur_end = int(uniq[0])
+#
+#     for bb in uniq[1:]:
+#         b = int(bb)
+#         if b - cur_end <= gap_allow_bins + 1:
+#             cur_end = b
+#         else:
+#             if (cur_end - cur_start) > (best_end - best_start):
+#                 best_start, best_end = cur_start, cur_end
+#             cur_start = cur_end = b
+#
+#     if (cur_end - cur_start) > (best_end - best_start):
+#         best_start, best_end = cur_start, cur_end
+#
+#     v_min = float(origin + best_start * bin_size)
+#     v_max = float(origin + (best_end + 1) * bin_size)
+#     in_run = (bins >= best_start) & (bins <= best_end)
+#     span_min = float(np.min(vals))
+#     span_max = float(np.max(vals))
+#     span_len = float(max(0.0, span_max - span_min))
+#     span_bin_count = max(1, int(np.floor((span_max - span_min) / bin_size)) + 1)
+#     occupancy_density = float(uniq.size / max(span_bin_count, 1))
+#
+#     return {
+#         "start_bin": int(best_start),
+#         "end_bin": int(best_end),
+#         "value_min": v_min,
+#         "value_max": v_max,
+#         "length": float(max(0.0, v_max - v_min)),
+#         "point_count_in_run": int(np.count_nonzero(in_run)),
+#         "occupied_bin_count": int(uniq.size),
+#         "span_min": span_min,
+#         "span_max": span_max,
+#         "span_length": span_len,
+#         "span_bin_count": int(span_bin_count),
+#         "occupancy_density": float(occupancy_density),
+#     }
+
+# ==========================================================================
+# 【2026-12-14 コメントアウト・削除しないこと】
+# 2026-10-22 のマージ(d8fffbbe)前後で同名関数が1ファイル内に2回定義されていた。
+# Python では後の定義が優先されるため、それまではこちらが使われていた。
+# 前方の同名定義と1文字も違わない完全なコピー（書籍側・カテーテル側とも同じ中身）。
+# 前方の定義を残し、こちらをコメントアウトした（動作は変わらない）。
+# ==========================================================================
+# def refine_mask_by_spine_column_length_after_depth(
+#     mask01: np.ndarray,
+#     depth_masked: np.ndarray,
+#     refine_info: dict | None,
+#     image_shape: tuple[int, int],
+#     *,
+#     t_bin_size_px: float = 4.0,
+#     s_bin_size_px: float = 5.0,
+#     s_gap_allow_px: float = 24.0,
+#     length_reference_percentile: float = 85.0,
+#     min_length_ratio: float = 0.95,
+#     relaxed_edge_length_ratio: float = 0.95,
+#     min_points_per_t_bin: int = 6,
+#     min_selected_t_bins: int = 2,
+#     expand_selected_t_bins: int = 0,
+#     s_margin_px: float = 0.0,
+#     min_valid_keep_ratio: float = 0.35,
+#     length_reference_mode: str = "robust_percentile",
+#     seed_local_window_bins: int = 14,
+#     bridge_gap_bins: int = 2,
+#     max_seed_group_distance_bins: int = 4,
+#     use_global_s_range: bool = False,
+#     span_percentiles: tuple[float, float] = (2.0, 98.0),
+#     min_occupancy_density: float = 0.0,
+#     column_length_mode: str = "continuous_run",
+#     min_run_point_ratio: float = 0.18,
+#     use_seed_width_guard: bool = True,
+#     seed_width_guard_scale: float = 1.10,
+#     seed_width_mask_percentile: float = 2.0,
+#     seed_width_low_percentile_min_median_ratio: float = 0.50,
+#     seed_width_fallback_mode: str = "median",
+#     seed_guard_center_mode: str = "mask_centroid",
+#     seed_width_profile_s_percentiles: tuple[float, float] = (10.0, 90.0),
+#     seed_width_profile_t_percentiles: tuple[float, float] = (2.0, 98.0),
+#     min_seed_guard_width_px: float = 40.0,
+#     max_seed_guard_width_px: float = 140.0,
+#     one_sided_removal: bool = True,
+#     one_sided_min_candidate_points: int = 30,
+#     one_sided_score_margin_ratio: float = 1.05,
+#     protect_ocr_extended_band: bool = True,
+#     ocr_extended_protection_margin_px: float = 0.0,
+#     ocr_extended_max_rescue_ratio: float = 0.55,
+#     post_profile_side_suppression: bool = True,
+#     post_profile_width_margin: float = 1.12,
+#     post_profile_max_shrink_ratio: float = 0.22,
+#     return_info: bool = False,
+# ):
+#     """
+#     Depth中央値±3cm補正後の有効点に対し，OCR文字領域の軸を使って側面部を除去する．
+#
+#     旧版との差分:
+#       - OCR帯補正で直接maskを削ると，背表紙本体まで削るケースがあるため，
+#         本関数ではOCR中心・OCR軸をseedとして用いる．
+#       - global max * 0.9 は外れ値に引っ張られるため，85 percentile長を基準にする．
+#       - shape_infoの width_median_px があれば，OCR seed 周辺の典型幅を背表紙コアとして推定する．
+#       - 側面部は片側だけに見えるという前提を使い，削る側を1方向に限定する．
+#         つまり，削除候補が多い側だけを削り，背表紙を挟んだ反対側の点群は保護する．
+#       - さらに，選択OCR文字領域を背表紙方向axisへ延長した帯は信頼領域として保護する．
+#         保護帯のnormal方向幅は，選択OCR polygonをaxis直交方向へ投影した幅そのものを使う．
+#       - 採用したt列の中では，s方向の上下を再カットしない．
+#     """
+#     h, w = image_shape
+#     mask01 = (np.asarray(mask01) > 0).astype(np.uint8)
+#     depth_masked = np.asarray(depth_masked)
+#     valid = (mask01 > 0) & (depth_masked > 0)
+#     valid_count = int(np.count_nonzero(valid))
+#
+#     info = {
+#         "used": False,
+#         "reason": "",
+#         "algorithm": "safe_seed_width_guard_after_depth_prefilter",
+#         "valid_count_before": valid_count,
+#         "t_bin_size_px": float(t_bin_size_px),
+#         "s_bin_size_px": float(s_bin_size_px),
+#         "s_gap_allow_px": float(s_gap_allow_px),
+#         "length_reference_mode": str(length_reference_mode),
+#         "length_reference_percentile": float(length_reference_percentile),
+#         "span_percentiles": [float(span_percentiles[0]), float(span_percentiles[1])],
+#         "column_length_mode": str(column_length_mode),
+#         "min_run_point_ratio": float(min_run_point_ratio),
+#         "min_length_ratio_requested": float(min_length_ratio),
+#         "relaxed_edge_length_ratio_requested": float(relaxed_edge_length_ratio),
+#         "min_points_per_t_bin": int(min_points_per_t_bin),
+#         "min_selected_t_bins": int(min_selected_t_bins),
+#         "expand_selected_t_bins": int(expand_selected_t_bins),
+#         "min_valid_keep_ratio": float(min_valid_keep_ratio),
+#         "seed_local_window_bins": int(seed_local_window_bins),
+#         "bridge_gap_bins": int(bridge_gap_bins),
+#         "max_seed_group_distance_bins": int(max_seed_group_distance_bins),
+#         "use_seed_width_guard": bool(use_seed_width_guard),
+#         "seed_width_guard_scale": float(seed_width_guard_scale),
+#         "seed_width_mask_percentile": float(seed_width_mask_percentile),
+#         "seed_width_low_percentile_min_median_ratio": float(seed_width_low_percentile_min_median_ratio),
+#         "seed_width_fallback_mode": str(seed_width_fallback_mode),
+#         "seed_guard_center_mode": str(seed_guard_center_mode),
+#         "seed_width_profile_s_percentiles": [float(seed_width_profile_s_percentiles[0]), float(seed_width_profile_s_percentiles[1])],
+#         "seed_width_profile_t_percentiles": [float(seed_width_profile_t_percentiles[0]), float(seed_width_profile_t_percentiles[1])],
+#         "min_seed_guard_width_px": float(min_seed_guard_width_px),
+#         "max_seed_guard_width_px": float(max_seed_guard_width_px),
+#         "one_sided_removal": bool(one_sided_removal),
+#         "one_sided_min_candidate_points": int(one_sided_min_candidate_points),
+#         "one_sided_score_margin_ratio": float(one_sided_score_margin_ratio),
+#         "protect_ocr_extended_band": bool(protect_ocr_extended_band),
+#         "ocr_extended_protection_margin_px": float(ocr_extended_protection_margin_px),
+#         "ocr_extended_max_rescue_ratio": float(ocr_extended_max_rescue_ratio),
+#         "post_profile_side_suppression": bool(post_profile_side_suppression),
+#         "post_profile_width_margin": float(post_profile_width_margin),
+#         "post_profile_max_shrink_ratio": float(post_profile_max_shrink_ratio),
+#         "note": "Depth補正後マスクに対してOCR軸のseed近傍幅を背表紙コアとして推定し，側面候補が多い片側だけを削る．反対側の点群と，選択OCR文字領域をaxis方向へ延長した保護帯は削らない．背表紙削りすぎを避けるためs方向には切らない．",
+#     }
+#
+#     if valid_count < 50:
+#         info["reason"] = "too few valid depth points"
+#         return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
+#
+#     rinfo = refine_info or {}
+#
+#     # ===== 軸と中心の決定 =====
+#     selected = rinfo.get("selected_ocr_polygon", {}) if isinstance(rinfo, dict) else {}
+#     selected_poly = _poly_from_any(selected.get("poly")) if isinstance(selected, dict) else None
+#
+#     axis = None
+#     center = None
+#     axis_source = None
+#     center_source = None
+#     mask_axis = _mask_pca_axis(mask01)
+#
+#     if selected_poly is not None:
+#         c_poly, axis_poly, short_len, long_len = _polygon_center_and_axis(selected_poly)
+#         if axis_poly is not None and c_poly is not None:
+#             axis, axis_kind = _choose_axis_consistent_with_mask(axis_poly, mask_axis)
+#             axis = np.asarray(axis, dtype=np.float64).reshape(2)
+#             center = np.asarray(c_poly, dtype=np.float64).reshape(2)
+#             axis_source = f"selected_ocr_polygon_{axis_kind}"
+#             center_source = "selected_ocr_polygon_center"
+#             info["selected_ocr_text"] = selected.get("text")
+#             info["selected_ocr_transform_mode"] = selected.get("transform_mode")
+#             info["selected_ocr_poly"] = np.asarray(selected_poly, dtype=np.float32).tolist()
+#             info["selected_ocr_short_len_px"] = None if short_len is None else float(short_len)
+#             info["selected_ocr_long_len_px"] = None if long_len is None else float(long_len)
+#             info["mask_pca_axis"] = None if mask_axis is None else [float(mask_axis[0]), float(mask_axis[1])]
+#
+#     if axis is None:
+#         axis = rinfo.get("axis", None)
+#         center = rinfo.get("ocr_center", None)
+#         if axis is not None and center is not None:
+#             axis = np.asarray(axis, dtype=np.float64).reshape(2)
+#             center = np.asarray(center, dtype=np.float64).reshape(2)
+#             axis_source = str(rinfo.get("axis_source", "refine_info_axis_fallback"))
+#             center_source = "refine_info_ocr_center_fallback"
+#
+#     if axis is None or center is None:
+#         axis = mask_axis
+#         center = _mask_centroid(mask01)
+#         axis_source = "mask_pca_fallback"
+#         center_source = "mask_centroid_fallback"
+#
+#     if axis is None or center is None:
+#         info["reason"] = "axis or center is unavailable"
+#         return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
+#
+#     axis = np.asarray(axis, dtype=np.float64).reshape(2)
+#     an = float(np.linalg.norm(axis))
+#     if an < 1e-9:
+#         info["reason"] = "invalid axis"
+#         return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
+#     axis = axis / an
+#     normal = np.asarray([-axis[1], axis[0]], dtype=np.float64)
+#     center = np.asarray(center, dtype=np.float64).reshape(2)
+#
+#     ys, xs = np.where(valid)
+#     pts = np.stack([xs.astype(np.float64), ys.astype(np.float64)], axis=1)
+#     rel = pts - center
+#     s_coords = rel @ axis
+#     t_coords = rel @ normal
+#
+#     t_bin_size_px = max(float(t_bin_size_px), 1.0)
+#     t_min_all = float(np.min(t_coords))
+#     t_max_all = float(np.max(t_coords))
+#     s_min_all = float(np.min(s_coords))
+#     s_max_all = float(np.max(s_coords))
+#
+#     n_t_bins = int(np.floor((t_max_all - t_min_all) / t_bin_size_px)) + 1
+#     if n_t_bins < 1:
+#         info["reason"] = "invalid t bin count"
+#         return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
+#
+#     t_bins = np.floor((t_coords - t_min_all) / t_bin_size_px).astype(np.int32)
+#     t_bins = np.clip(t_bins, 0, n_t_bins - 1)
+#
+#     # seed_t は，幅ガードを使わない場合はOCR文字領域中心を基準(0.0)にする．
+#     # 幅ガードを使う場合は，OCR文字領域中心が背表紙中心からずれることがあるため，
+#     # Depth補正後マスクの重心をnormal方向に投影した値を基準にする．
+#     seed_t = 0.0
+#     seed_t_source = "ocr_polygon_center"
+#     mask_centroid_xy_for_seed = None
+#     mask_centroid_t_for_seed = None
+#     try:
+#         mask_centroid_xy_for_seed = np.mean(pts, axis=0)
+#         mask_centroid_t_for_seed = float(np.dot(mask_centroid_xy_for_seed - center, normal))
+#     except Exception:
+#         mask_centroid_xy_for_seed = None
+#         mask_centroid_t_for_seed = None
+#
+#     center_mode = str(seed_guard_center_mode).lower()
+#     if bool(use_seed_width_guard) and center_mode in {"mask_centroid", "mask_center", "valid_depth_mask_centroid"}:
+#         if mask_centroid_t_for_seed is not None and np.isfinite(mask_centroid_t_for_seed):
+#             seed_t = float(mask_centroid_t_for_seed)
+#             seed_t_source = "valid_depth_mask_centroid"
+#
+#     seed_bin = int(np.floor((seed_t - t_min_all) / t_bin_size_px))
+#     seed_bin = int(np.clip(seed_bin, 0, n_t_bins - 1))
+#
+#     # ===== 各t列のs方向長さを計算 =====
+#     p_low = float(np.clip(float(span_percentiles[0]), 0.0, 49.0))
+#     p_high = float(np.clip(float(span_percentiles[1]), 51.0, 100.0))
+#     if p_high <= p_low:
+#         p_low, p_high = 2.0, 98.0
+#
+#     column_records = []
+#     lengths = np.zeros((n_t_bins,), dtype=np.float64)
+#     counts = np.zeros((n_t_bins,), dtype=np.int32)
+#
+#     for b in range(n_t_bins):
+#         idx = np.where(t_bins == b)[0]
+#         count = int(idx.size)
+#         counts[b] = count
+#         rec = {
+#             "t_bin": int(b),
+#             "t_min": float(t_min_all + b * t_bin_size_px),
+#             "t_max": float(t_min_all + (b + 1) * t_bin_size_px),
+#             "t_center": float(t_min_all + (b + 0.5) * t_bin_size_px),
+#             "point_count": count,
+#             "length_px": 0.0,
+#             "s_min": None,
+#             "s_max": None,
+#             "is_good": False,
+#             "is_relaxed_good": False,
+#             "is_seed_guard": False,
+#             "is_selected": False,
+#             "is_removed_candidate_side": False,
+#             "is_opposite_side_protected": False,
+#             "is_ocr_extended_protected": False,
+#         }
+#         if count >= max(3, int(min_points_per_t_bin)):
+#             sv = s_coords[idx]
+#
+#             # 重要: ここでは単純な percentile span ではなく，
+#             # s方向に「連続して存在している最長区間」を列長として使えるようにする．
+#             # 左右の邪魔領域は，上下に点が散っていて percentile span だと長く見えることがあるため，
+#             # continuous_run を使うと短い列として判定しやすくなる．
+#             gap_allow_bins = int(round(float(s_gap_allow_px) / max(float(s_bin_size_px), 1.0)))
+#             col_len_info = _column_length_record_for_s_values(
+#                 sv,
+#                 s_origin=float(s_min_all),
+#                 s_bin_size_px=float(s_bin_size_px),
+#                 gap_allow_bins=int(gap_allow_bins),
+#                 span_percentiles=(p_low, p_high),
+#                 min_occupancy_density=max(float(min_occupancy_density), 1e-6),
+#             )
+#
+#             if col_len_info is not None:
+#                 mode = str(column_length_mode).lower()
+#                 run_length = float(col_len_info.get("run_length_px", col_len_info.get("length_px", 0.0)))
+#                 span_length = float(col_len_info.get("span_length_px", run_length))
+#                 effective_length = float(col_len_info.get("effective_length_px", run_length))
+#
+#                 # 最長連続区間内の点数が少なすぎる場合は，ノイズ列として弱める．
+#                 point_count_in_run = int(col_len_info.get("point_count_in_run", 0))
+#                 run_point_ratio = float(point_count_in_run / max(count, 1))
+#
+#                 if mode in {"continuous", "continuous_run", "longest_run", "run"}:
+#                     length = run_length
+#                     length_source = "continuous_run"
+#                 elif mode in {"span", "percentile_span", "percentile"}:
+#                     length = span_length
+#                     length_source = "percentile_span"
+#                 else:
+#                     length = effective_length
+#                     length_source = str(col_len_info.get("effective_source", "effective"))
+#
+#                 if run_point_ratio < float(min_run_point_ratio):
+#                     length = float(length * max(0.0, run_point_ratio / max(float(min_run_point_ratio), 1e-6)))
+#                     length_source = f"{length_source}_downweighted_by_run_point_ratio"
+#
+#                 lengths[b] = float(length)
+#                 rec.update({
+#                     "length_px": float(length),
+#                     "length_source": str(length_source),
+#                     "s_min": float(col_len_info.get("effective_s_min", col_len_info.get("s_min", float(np.min(sv))))),
+#                     "s_max": float(col_len_info.get("effective_s_max", col_len_info.get("s_max", float(np.max(sv))))),
+#                     "raw_s_min": float(np.min(sv)),
+#                     "raw_s_max": float(np.max(sv)),
+#                     "run_length_px": float(run_length),
+#                     "run_s_min": float(col_len_info.get("s_min", np.nan)),
+#                     "run_s_max": float(col_len_info.get("s_max", np.nan)),
+#                     "span_length_px": float(span_length),
+#                     "span_s_min": float(col_len_info.get("span_s_min", np.nan)),
+#                     "span_s_max": float(col_len_info.get("span_s_max", np.nan)),
+#                     "occupied_bin_count": int(col_len_info.get("occupied_bin_count", 0)),
+#                     "span_bin_count": int(col_len_info.get("span_bin_count", 0)),
+#                     "occupancy_density": float(col_len_info.get("occupancy_density", 0.0)),
+#                     "point_count_in_run": int(point_count_in_run),
+#                     "run_point_ratio": float(run_point_ratio),
+#                     "gap_allow_bins": int(gap_allow_bins),
+#                 })
+#         column_records.append(rec)
+#
+#     positive = lengths[lengths > 0]
+#     if positive.size < 2:
+#         info["reason"] = "too few positive length columns"
+#         return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
+#
+#     ref_percentile = float(np.clip(float(length_reference_percentile), 50.0, 100.0))
+#     robust_reference = float(np.percentile(positive, ref_percentile))
+#     global_max = float(np.max(positive))
+#
+#     # 呼び出し側が0.90を渡してきても，safe版では削りすぎ防止のため上限を設ける．
+#     effective_min_ratio = float(min(float(min_length_ratio), 0.95))
+#     effective_relaxed_ratio = float(min(float(relaxed_edge_length_ratio), 0.95))
+#     core_threshold = float(robust_reference * effective_min_ratio)
+#     relaxed_threshold = float(robust_reference * effective_relaxed_ratio)
+#
+#     good_bins = np.where((counts >= int(min_points_per_t_bin)) & (lengths >= core_threshold))[0].astype(np.int32)
+#     relaxed_bins = np.where((counts >= max(3, int(min_points_per_t_bin) // 2)) & (lengths >= relaxed_threshold))[0].astype(np.int32)
+#
+#     def _groups(indices):
+#         return _find_consecutive_groups(np.asarray(indices, dtype=np.int32))
+#
+#     def _dist_group_to_seed(g0: int, g1: int) -> int:
+#         if g0 <= seed_bin <= g1:
+#             return 0
+#         return int(min(abs(seed_bin - g0), abs(seed_bin - g1)))
+#
+#     # ===== seed width guard =====
+#     # shape_info の width_median_px は長手方向スライスの典型幅なので，
+#     # 側面混入時でも背表紙本体の幅に比較的近い．
+#     shape_info = rinfo.get("shape_rectangularity", {}) if isinstance(rinfo, dict) else {}
+#     shape_width_median_px = None
+#     if isinstance(shape_info, dict):
+#         try:
+#             val = float(shape_info.get("width_median_px", 0.0))
+#             if np.isfinite(val) and val > 1.0:
+#                 shape_width_median_px = val
+#         except Exception:
+#             shape_width_median_px = None
+#
+#     seed_guard_used = False
+#     seed_guard_half_width_px = None
+#     seed_guard_width_source = None
+#     seed_guard_base_width_px = None
+#     seed_width_profile_info = {"used": False, "reason": "not evaluated"}
+#     seed_guard_bins = np.array([], dtype=np.int32)
+#     t_centers = np.asarray([float(r["t_center"]) for r in column_records], dtype=np.float64)
+#
+#     # ===== seed width guard 用の背表紙幅推定 =====
+#     # 背表紙幅は，OCR短辺ではなくDepth補正後マスクのnormal方向幅を主基準にする．
+#     # カメラ視点では側面部が混ざると幅が広がる方向に出やすいため，
+#     # s方向スライスごとのnormal幅の低パーセンタイル（デフォルト2%）を使う．
+#     mask_width_percentile_px = None
+#     try:
+#         sp0, sp1 = float(seed_width_profile_s_percentiles[0]), float(seed_width_profile_s_percentiles[1])
+#         sp0 = float(np.clip(sp0, 0.0, 49.0))
+#         sp1 = float(np.clip(sp1, 51.0, 100.0))
+#         tp0, tp1 = float(seed_width_profile_t_percentiles[0]), float(seed_width_profile_t_percentiles[1])
+#         tp0 = float(np.clip(tp0, 0.0, 49.0))
+#         tp1 = float(np.clip(tp1, 51.0, 100.0))
+#         s0_prof, s1_prof = np.percentile(s_coords, [sp0, sp1])
+#         if np.isfinite(s0_prof) and np.isfinite(s1_prof) and s1_prof > s0_prof:
+#             n_s_bins = max(8, min(100, int(round((float(s1_prof) - float(s0_prof)) / max(float(s_bin_size_px), 1.0)))))
+#             edges = np.linspace(float(s0_prof), float(s1_prof), n_s_bins + 1)
+#             widths = []
+#             for bi in range(n_s_bins):
+#                 m = (s_coords >= edges[bi]) & (s_coords < edges[bi + 1])
+#                 if int(np.count_nonzero(m)) < max(8, int(min_points_per_t_bin)):
+#                     continue
+#                 tq0, tq1 = np.percentile(t_coords[m], [tp0, tp1])
+#                 width_i = float(max(0.0, float(tq1) - float(tq0)))
+#                 if np.isfinite(width_i) and width_i > 1.0:
+#                     widths.append(width_i)
+#             if len(widths) >= 4:
+#                 widths_np = np.asarray(widths, dtype=np.float64)
+#                 wp = float(np.clip(float(seed_width_mask_percentile), 0.0, 100.0))
+#                 raw_width_percentile_px = float(np.percentile(widths_np, wp))
+#                 width_median_px = float(np.median(widths_np))
+#                 width_p10_px = float(np.percentile(widths_np, 10.0))
+#                 width_p15_px = float(np.percentile(widths_np, 15.0))
+#                 width_p20_px = float(np.percentile(widths_np, 20.0))
+#                 width_p85_px = float(np.percentile(widths_np, 85.0))
+#                 width_p95_px = float(np.percentile(widths_np, 95.0))
+#
+#                 min_ratio = float(seed_width_low_percentile_min_median_ratio)
+#                 min_ratio = float(np.clip(min_ratio, 0.0, 1.0))
+#                 selected_width_px = raw_width_percentile_px
+#                 width_selection_reason = "raw_low_percentile"
+#
+#                 # 2%タイルがDepth欠け・局所ノイズで極端に小さく出る場合がある．
+#                 # その場合は2%タイルを捨て，中央値または指定パーセンタイルにフォールバックする．
+#                 if (not np.isfinite(selected_width_px)) or selected_width_px <= 1.0 or selected_width_px < min_ratio * width_median_px:
+#                     mode = str(seed_width_fallback_mode).lower()
+#                     if mode in {"p10", "percentile10", "10"}:
+#                         selected_width_px = width_p10_px
+#                         width_selection_reason = f"fallback_p10_raw_p{wp:.1f}_lt_{min_ratio:.2f}x_median"
+#                     elif mode in {"p15", "percentile15", "15"}:
+#                         selected_width_px = width_p15_px
+#                         width_selection_reason = f"fallback_p15_raw_p{wp:.1f}_lt_{min_ratio:.2f}x_median"
+#                     elif mode in {"p20", "percentile20", "20"}:
+#                         selected_width_px = width_p20_px
+#                         width_selection_reason = f"fallback_p20_raw_p{wp:.1f}_lt_{min_ratio:.2f}x_median"
+#                     else:
+#                         selected_width_px = width_median_px
+#                         width_selection_reason = f"fallback_median_raw_p{wp:.1f}_lt_{min_ratio:.2f}x_median"
+#
+#                 mask_width_percentile_px = float(selected_width_px)
+#                 seed_width_profile_info = {
+#                     "used": True,
+#                     "reason": "ok",
+#                     "method": "s_slice_normal_width_low_percentile_with_median_fallback",
+#                     "width_percentile_px": float(mask_width_percentile_px),
+#                     "width_selected_px": float(mask_width_percentile_px),
+#                     "width_selection_reason": str(width_selection_reason),
+#                     "width_raw_percentile_px": float(raw_width_percentile_px),
+#                     "width_percentile": float(wp),
+#                     "width_median_px": float(width_median_px),
+#                     "width_p10_px": float(width_p10_px),
+#                     "width_p15_px": float(width_p15_px),
+#                     "width_p20_px": float(width_p20_px),
+#                     "width_p85_px": float(width_p85_px),
+#                     "width_p95_px": float(width_p95_px),
+#                     "width_min_px": float(np.min(widths_np)),
+#                     "width_max_px": float(np.max(widths_np)),
+#                     "valid_slice_count": int(len(widths_np)),
+#                     "low_percentile_min_median_ratio": float(min_ratio),
+#                     "fallback_mode": str(seed_width_fallback_mode),
+#                     "s_percentiles": [float(sp0), float(sp1)],
+#                     "t_percentiles_per_slice": [float(tp0), float(tp1)],
+#                 }
+#             else:
+#                 seed_width_profile_info = {
+#                     "used": False,
+#                     "reason": f"too few valid width slices: {len(widths)}",
+#                 }
+#     except Exception as e:
+#         seed_width_profile_info = {"used": False, "reason": f"error: {e}"}
+#
+#     if bool(use_seed_width_guard):
+#         if mask_width_percentile_px is not None and np.isfinite(mask_width_percentile_px) and mask_width_percentile_px > 1.0:
+#             seed_guard_base_width_px = float(mask_width_percentile_px)
+#             width_reason = seed_width_profile_info.get("width_selection_reason") if isinstance(seed_width_profile_info, dict) else None
+#             if width_reason:
+#                 seed_guard_width_source = f"mask_width_p{float(seed_width_mask_percentile):.1f}_{width_reason}"
+#             else:
+#                 seed_guard_width_source = f"mask_width_p{float(seed_width_mask_percentile):.1f}"
+#         elif shape_width_median_px is not None:
+#             seed_guard_base_width_px = float(shape_width_median_px)
+#             seed_guard_width_source = "shape_width_median_fallback"
+#
+#     if bool(use_seed_width_guard) and seed_guard_base_width_px is not None:
+#         seed_guard_width_px = float(seed_guard_base_width_px) * float(seed_width_guard_scale)
+#         seed_guard_width_px = float(max(seed_guard_width_px, float(min_seed_guard_width_px)))
+#         seed_guard_width_px = float(min(seed_guard_width_px, float(max_seed_guard_width_px)))
+#         seed_guard_half_width_px = 0.5 * seed_guard_width_px
+#
+#         guard = np.abs(t_centers - seed_t) <= seed_guard_half_width_px
+#         guard &= counts >= max(3, int(min_points_per_t_bin) // 2)
+#
+#         seed_guard_bins = np.where(guard)[0].astype(np.int32)
+#         if seed_guard_bins.size >= int(min_selected_t_bins):
+#             seed_guard_used = True
+#
+#     if seed_guard_used:
+#         # guard内のうち，seedに最も近い連続groupのみ残す．
+#         groups = _groups(seed_guard_bins)
+#         best_group = min(groups, key=lambda g: _dist_group_to_seed(int(g[0]), int(g[1]))) if groups else None
+#         if best_group is None:
+#             info["reason"] = "failed to select seed guard group"
+#             return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
+#         g0, g1 = int(best_group[0]), int(best_group[1])
+#         keep_bin_indices = np.arange(g0, g1 + 1, dtype=np.int32)
+#         reference_source = "shape_width_median_seed_guard"
+#     else:
+#         # width guardが使えない場合のみ，長さ閾値に基づくseed近傍グループを使う．
+#         candidate_bins = relaxed_bins if relaxed_bins.size > 0 else good_bins
+#         groups = _groups(candidate_bins)
+#         if not groups:
+#             info.update({
+#                 "reason": "no candidate bins from length threshold; reverted to depth-filtered mask",
+#                 "global_max_length_px": global_max,
+#                 "robust_reference_length_px": robust_reference,
+#                 "core_threshold_px": core_threshold,
+#                 "relaxed_threshold_px": relaxed_threshold,
+#                 "seed_bin": int(seed_bin),
+#             })
+#             return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
+#
+#         best_group = None
+#         best_score = -1e18
+#         for g0_, g1_ in groups:
+#             g0_, g1_ = int(g0_), int(g1_)
+#             dist = _dist_group_to_seed(g0_, g1_)
+#             width_bins = int(g1_ - g0_ + 1)
+#             mean_len = float(np.mean(lengths[g0_:g1_ + 1]))
+#             score = -100.0 * float(dist) + 2.0 * float(width_bins) + 0.01 * mean_len
+#             if score > best_score:
+#                 best_score = score
+#                 best_group = (g0_, g1_)
+#         if best_group is None:
+#             info["reason"] = "failed to select seed group"
+#             return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
+#
+#         g0, g1 = best_group
+#         g0 = max(0, int(g0) - int(expand_selected_t_bins))
+#         g1 = min(n_t_bins - 1, int(g1) + int(expand_selected_t_bins))
+#         keep_bin_indices = np.arange(g0, g1 + 1, dtype=np.int32)
+#         reference_source = "relaxed_length_seed_group"
+#
+#     selected_bin_count = int(g1 - g0 + 1)
+#     if selected_bin_count < int(min_selected_t_bins):
+#         info.update({
+#             "reason": "selected t group is too narrow; reverted to depth-filtered mask",
+#             "selected_group": [int(g0), int(g1)],
+#             "selected_bin_count": selected_bin_count,
+#         })
+#         return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
+#
+#     # ===== OCR文字領域をaxis方向へ延長した保護帯 =====
+#     # 選択OCR polygonを，採用したaxisとnormalで見たときのnormal方向範囲を使う．
+#     # s方向には制限を設けないため，Depth補正後マスク全体の端まで延長された帯になる．
+#     # この帯に入る有効点は，片側側面除去の削除候補になっても必ず残す．
+#     ocr_extended_protection_used = False
+#     ocr_protection_point = np.zeros((pts.shape[0],), dtype=bool)
+#     ocr_protected_bins = np.zeros((n_t_bins,), dtype=bool)
+#     ocr_protection_t_min = None
+#     ocr_protection_t_max = None
+#     ocr_protection_width_px = None
+#     ocr_protection_margin = float(max(0.0, float(ocr_extended_protection_margin_px)))
+#
+#     if bool(protect_ocr_extended_band) and selected_poly is not None:
+#         try:
+#             poly_pts = np.asarray(selected_poly, dtype=np.float64).reshape(-1, 2)
+#             if poly_pts.shape[0] >= 4:
+#                 poly_t = (poly_pts - center) @ normal
+#                 t0 = float(np.min(poly_t) - ocr_protection_margin)
+#                 t1 = float(np.max(poly_t) + ocr_protection_margin)
+#                 if np.isfinite(t0) and np.isfinite(t1) and (t1 - t0) > 1.0:
+#                     ocr_protection_t_min = t0
+#                     ocr_protection_t_max = t1
+#                     ocr_protection_width_px = float(t1 - t0)
+#                     ocr_protection_point = (t_coords >= t0) & (t_coords <= t1)
+#                     # 可視化・ログ用に，保護帯と重なるt-binも記録する．実際の保護はpoint単位で行う．
+#                     for b in range(n_t_bins):
+#                         bt0 = float(t_min_all + b * t_bin_size_px)
+#                         bt1 = float(t_min_all + (b + 1) * t_bin_size_px)
+#                         if bt1 >= t0 and bt0 <= t1:
+#                             ocr_protected_bins[b] = True
+#                     ocr_extended_protection_used = bool(np.count_nonzero(ocr_protection_point) > 0)
+#         except Exception as e:
+#             info["ocr_extended_protection_error"] = str(e)
+#
+#     # ===== 片側側面除去 =====
+#     # 側面は背表紙の片側にしか見えない，という物理的制約を利用する．
+#     # まず seed_guard/列長から背表紙コア [g0, g1] を推定し，
+#     # その外側にある削除候補が t<0 側に多いか，t>0 側に多いかを判定する．
+#     # その後，削除候補が多い側だけを削り，反対側の点群は保護する．
+#     negative_bins = np.arange(0, max(0, int(g0)), dtype=np.int32)
+#     positive_bins = np.arange(min(n_t_bins, int(g1) + 1), n_t_bins, dtype=np.int32)
+#
+#     negative_candidate_points = int(np.sum(counts[negative_bins])) if negative_bins.size > 0 else 0
+#     positive_candidate_points = int(np.sum(counts[positive_bins])) if positive_bins.size > 0 else 0
+#     negative_candidate_length_sum = float(np.sum(lengths[negative_bins])) if negative_bins.size > 0 else 0.0
+#     positive_candidate_length_sum = float(np.sum(lengths[positive_bins])) if positive_bins.size > 0 else 0.0
+#
+#     # 点数を主スコアにしつつ，長く伸びている外側列も少し評価する．
+#     # これにより「外側に多く残っている側」を側面候補として選ぶ．
+#     negative_side_score = float(negative_candidate_points) + 0.02 * negative_candidate_length_sum
+#     positive_side_score = float(positive_candidate_points) + 0.02 * positive_candidate_length_sum
+#
+#     side_removal_used = False
+#     remove_side = None
+#     protected_side = None
+#     side_decision_ambiguous = False
+#
+#     keep_bins = np.zeros((n_t_bins,), dtype=bool)
+#     core_bins = np.zeros((n_t_bins,), dtype=bool)
+#     core_bins[keep_bin_indices] = True
+#
+#     total_outside_points = negative_candidate_points + positive_candidate_points
+#     if bool(one_sided_removal) and total_outside_points >= int(one_sided_min_candidate_points):
+#         min_score = min(negative_side_score, positive_side_score)
+#         max_score = max(negative_side_score, positive_side_score)
+#         ratio = float(max_score / max(min_score, 1e-6))
+#         side_decision_ambiguous = bool(ratio < float(one_sided_score_margin_ratio))
+#
+#         if positive_side_score >= negative_side_score:
+#             # t正側に側面候補が多い → t正側のみ削る．t負側は保護する．
+#             remove_side = "positive"
+#             protected_side = "negative"
+#             keep_bins[: int(g1) + 1] = True
+#             side_removal_used = True
+#         else:
+#             # t負側に側面候補が多い → t負側のみ削る．t正側は保護する．
+#             remove_side = "negative"
+#             protected_side = "positive"
+#             keep_bins[int(g0):] = True
+#             side_removal_used = True
+#     else:
+#         # 外側候補が少ない場合は，従来どおりコアだけを使う．
+#         # ここに来る場合，そもそも側面候補が少ないと判断している．
+#         keep_bins[keep_bin_indices] = True
+#
+#     keep_point_before_ocr_protection = keep_bins[t_bins]
+#     removed_candidate_before_ocr_protection = ~keep_point_before_ocr_protection
+#
+#     # OCR延長帯保護は背表紙文字帯を守るために有効だが、
+#     # ケース4のように側面候補を大量に救済すると側面が残る。
+#     # そのため、削除候補のうちOCR保護で救済される割合が大きすぎる場合は、
+#     # 削除候補側のOCR救済を無効化する。すでにkeepされているcore内は影響しない。
+#     raw_rescue_mask = removed_candidate_before_ocr_protection & ocr_protection_point
+#     raw_rescue_count = int(np.count_nonzero(raw_rescue_mask))
+#     removed_candidate_count_before_ocr = int(np.count_nonzero(removed_candidate_before_ocr_protection))
+#     rescue_ratio = float(raw_rescue_count / max(removed_candidate_count_before_ocr, 1))
+#     ocr_protection_limited = False
+#     ocr_protection_limit_reason = None
+#     effective_ocr_protection_point = ocr_protection_point.copy()
+#     if ocr_extended_protection_used and removed_candidate_count_before_ocr >= int(one_sided_min_candidate_points):
+#         if rescue_ratio > float(ocr_extended_max_rescue_ratio):
+#             # candidate側だけ救済しない。core内は元々keepなので保護不要。
+#             effective_ocr_protection_point = ocr_protection_point & keep_point_before_ocr_protection
+#             ocr_protection_limited = True
+#             ocr_protection_limit_reason = (
+#                 f"OCR extended protection rescued too many candidate-side points: "
+#                 f"rescue_ratio={rescue_ratio:.3f} > {float(ocr_extended_max_rescue_ratio):.3f}"
+#             )
+#
+#     if ocr_extended_protection_used:
+#         keep_point = keep_point_before_ocr_protection | effective_ocr_protection_point
+#     else:
+#         keep_point = keep_point_before_ocr_protection
+#
+#     rescued_by_ocr_protection_count = int(np.count_nonzero(removed_candidate_before_ocr_protection & effective_ocr_protection_point))
+#     ocr_protected_point_count = int(np.count_nonzero(effective_ocr_protection_point))
+#
+#     mask_after = np.zeros_like(mask01, dtype=np.uint8)
+#     mask_after[ys[keep_point], xs[keep_point]] = 1
+#
+#     # 極小孤立成分のみ除去．強くすると背表紙が欠けるため弱くする．
+#     mask_after, component_info = _filter_small_components(mask_after, min_area_ratio=0.0002)
+#
+#     # component filter で保護帯の点が落ちた場合は再度救済する．
+#     # OCR文字領域をaxis方向に延長した帯は信頼領域として扱うため，最終出力でも削らない．
+#     if ocr_extended_protection_used:
+#         protected_after_component = np.zeros_like(mask01, dtype=np.uint8)
+#         protected_after_component[ys[effective_ocr_protection_point], xs[effective_ocr_protection_point]] = 1
+#         mask_after = ((mask_after > 0) | (protected_after_component > 0)).astype(np.uint8)
+#
+#     profile_side_suppression_info = {"used": False, "reason": "disabled"}
+#     if bool(post_profile_side_suppression):
+#         try:
+#             mask_profile, profile_side_suppression_info = _suppress_side_protrusions_axis_profile(
+#                 mask_after,
+#                 axis=axis,
+#                 center=center,
+#                 bin_size_px=8.0,
+#                 profile_width_margin=float(post_profile_width_margin),
+#                 min_profile_half_width_px=14.0,
+#                 max_profile_shrink_ratio=float(post_profile_max_shrink_ratio),
+#             )
+#             if isinstance(profile_side_suppression_info, dict) and profile_side_suppression_info.get("used"):
+#                 mask_after = mask_profile.astype(np.uint8)
+#                 # OCR保護が制限されていない場合だけ、最終的に保護点を戻す。
+#                 # 制限されたケースでは、側面候補を守りすぎないことを優先する。
+#                 if ocr_extended_protection_used and not ocr_protection_limited:
+#                     protected_after_profile = np.zeros_like(mask01, dtype=np.uint8)
+#                     protected_after_profile[ys[effective_ocr_protection_point], xs[effective_ocr_protection_point]] = 1
+#                     mask_after = ((mask_after > 0) | (protected_after_profile > 0)).astype(np.uint8)
+#         except Exception as e:
+#             profile_side_suppression_info = {"used": False, "reason": f"error: {e}"}
+#
+#     depth_after = depth_masked.copy()
+#     depth_after[mask_after == 0] = 0
+#
+#     valid_after_count = int(np.count_nonzero(depth_after > 0))
+#     valid_keep_ratio = float(valid_after_count / max(valid_count, 1))
+#
+#     set_good = set(int(v) for v in good_bins.tolist())
+#     set_relaxed = set(int(v) for v in relaxed_bins.tolist())
+#     set_guard = set(int(v) for v in seed_guard_bins.tolist())
+#     set_ocr_protected = set(int(v) for v in np.where(ocr_protected_bins)[0].tolist())
+#
+#     for rec in column_records:
+#         b = int(rec["t_bin"])
+#         rec["is_good"] = bool(b in set_good)
+#         rec["is_relaxed_good"] = bool(b in set_relaxed)
+#         rec["is_seed_guard"] = bool(b in set_guard)
+#         rec["is_selected"] = bool(keep_bins[b])
+#         rec["is_ocr_extended_protected"] = bool(b in set_ocr_protected)
+#         if remove_side == "negative":
+#             rec["is_removed_candidate_side"] = bool(b < int(g0))
+#             rec["is_opposite_side_protected"] = bool(b > int(g1))
+#         elif remove_side == "positive":
+#             rec["is_removed_candidate_side"] = bool(b > int(g1))
+#             rec["is_opposite_side_protected"] = bool(b < int(g0))
+#         else:
+#             rec["is_removed_candidate_side"] = False
+#             rec["is_opposite_side_protected"] = False
+#
+#     info.update({
+#         "used": True,
+#         "reason": "ok",
+#         "axis_source": axis_source,
+#         "center_source": center_source,
+#         "axis": [float(axis[0]), float(axis[1])],
+#         "normal": [float(normal[0]), float(normal[1])],
+#         "center": [float(center[0]), float(center[1])],
+#         "t_min_all": float(t_min_all),
+#         "t_max_all": float(t_max_all),
+#         "s_min_all": float(s_min_all),
+#         "s_max_all": float(s_max_all),
+#         "n_t_bins": int(n_t_bins),
+#         "seed_t": float(seed_t),
+#         "seed_bin": int(seed_bin),
+#         "global_max_length_px": float(global_max),
+#         "max_length_px": float(global_max),
+#         "robust_reference_length_px": float(robust_reference),
+#         "reference_length_px": float(robust_reference),
+#         "reference_source": reference_source,
+#         "core_threshold_px": float(core_threshold),
+#         "relaxed_threshold_px": float(relaxed_threshold),
+#         "length_threshold_px": float(relaxed_threshold),
+#         "effective_min_length_ratio": float(effective_min_ratio),
+#         "effective_relaxed_edge_length_ratio": float(effective_relaxed_ratio),
+#         "shape_width_median_px": None if shape_width_median_px is None else float(shape_width_median_px),
+#         "seed_width_profile_info": seed_width_profile_info,
+#         "seed_guard_width_source": seed_guard_width_source,
+#         "seed_guard_base_width_px": None if seed_guard_base_width_px is None else float(seed_guard_base_width_px),
+#         "seed_guard_used": bool(seed_guard_used),
+#         "seed_guard_half_width_px": None if seed_guard_half_width_px is None else float(seed_guard_half_width_px),
+#         "seed_guard_width_px": None if seed_guard_half_width_px is None else float(2.0 * seed_guard_half_width_px),
+#         "good_bins": [int(v) for v in good_bins.tolist()],
+#         "relaxed_bins": [int(v) for v in relaxed_bins.tolist()],
+#         "seed_guard_bins": [int(v) for v in seed_guard_bins.tolist()],
+#         "one_sided_removal_used": bool(side_removal_used),
+#         "remove_side": remove_side,
+#         "protected_side": protected_side,
+#         "opposite_side_protected": bool(side_removal_used),
+#         "side_decision_ambiguous": bool(side_decision_ambiguous),
+#         "ocr_extended_protection_used": bool(ocr_extended_protection_used),
+#         "ocr_extended_protection_t_min": None if ocr_protection_t_min is None else float(ocr_protection_t_min),
+#         "ocr_extended_protection_t_max": None if ocr_protection_t_max is None else float(ocr_protection_t_max),
+#         "ocr_extended_protection_width_px": None if ocr_protection_width_px is None else float(ocr_protection_width_px),
+#         "ocr_extended_protection_margin_px": float(ocr_protection_margin),
+#         "ocr_extended_protected_point_count": int(ocr_protected_point_count),
+#         "rescued_by_ocr_extended_protection_count": int(rescued_by_ocr_protection_count),
+#         "ocr_extended_raw_rescue_count": int(raw_rescue_count),
+#         "ocr_extended_raw_rescue_ratio": float(rescue_ratio),
+#         "ocr_extended_protection_limited": bool(ocr_protection_limited),
+#         "ocr_extended_protection_limit_reason": ocr_protection_limit_reason,
+#         "removed_candidate_count_before_ocr_protection": int(removed_candidate_count_before_ocr),
+#         "post_profile_side_suppression_info": profile_side_suppression_info,
+#         "seed_t_source": str(seed_t_source),
+#         "mask_centroid_t_for_seed": None if mask_centroid_t_for_seed is None else float(mask_centroid_t_for_seed),
+#         "ocr_extended_protected_bins": [int(v) for v in np.where(ocr_protected_bins)[0].tolist()],
+#         "negative_candidate_points": int(negative_candidate_points),
+#         "positive_candidate_points": int(positive_candidate_points),
+#         "negative_candidate_length_sum": float(negative_candidate_length_sum),
+#         "positive_candidate_length_sum": float(positive_candidate_length_sum),
+#         "negative_side_score": float(negative_side_score),
+#         "positive_side_score": float(positive_side_score),
+#         "core_group": [int(g0), int(g1)],
+#         "core_t_min": float(t_min_all + g0 * t_bin_size_px),
+#         "core_t_max": float(t_min_all + (g1 + 1) * t_bin_size_px),
+#         "groups": [[int(a), int(b)] for a, b in _groups(keep_bin_indices)],
+#         "selected_group": [int(g0), int(g1)],
+#         "selected_group_distance_from_seed_bins": int(_dist_group_to_seed(g0, g1)),
+#         "selected_bin_count": int(selected_bin_count),
+#         "selected_t_min": float(t_min_all + g0 * t_bin_size_px),
+#         "selected_t_max": float(t_min_all + (g1 + 1) * t_bin_size_px),
+#         "valid_count_after": int(valid_after_count),
+#         "valid_keep_ratio": float(valid_keep_ratio),
+#         "component_filter": component_info,
+#         "column_records": [
+#             {
+#                 "t_bin": int(r["t_bin"]),
+#                 "point_count": int(r["point_count"]),
+#                 "length_px": float(r["length_px"]),
+#                 "s_min": None if r.get("s_min") is None else float(r["s_min"]),
+#                 "s_max": None if r.get("s_max") is None else float(r["s_max"]),
+#                 "length_source": r.get("length_source"),
+#                 "run_length_px": None if r.get("run_length_px") is None else float(r["run_length_px"]),
+#                 "span_length_px": None if r.get("span_length_px") is None else float(r["span_length_px"]),
+#                 "run_point_ratio": None if r.get("run_point_ratio") is None else float(r["run_point_ratio"]),
+#                 "occupancy_density": None if r.get("occupancy_density") is None else float(r["occupancy_density"]),
+#                 "point_count_in_run": None if r.get("point_count_in_run") is None else int(r["point_count_in_run"]),
+#                 "gap_allow_bins": None if r.get("gap_allow_bins") is None else int(r["gap_allow_bins"]),
+#                 "is_good": bool(r.get("is_good", False)),
+#                 "is_relaxed_good": bool(r.get("is_relaxed_good", False)),
+#                 "is_seed_guard": bool(r.get("is_seed_guard", False)),
+#                 "is_selected": bool(r.get("is_selected", False)),
+#                 "is_removed_candidate_side": bool(r.get("is_removed_candidate_side", False)),
+#                 "is_opposite_side_protected": bool(r.get("is_opposite_side_protected", False)),
+#                 "is_ocr_extended_protected": bool(r.get("is_ocr_extended_protected", False)),
+#             }
+#             for r in column_records
+#         ],
+#     })
+#
+#     if valid_keep_ratio < float(min_valid_keep_ratio):
+#         info["used"] = False
+#         info["reason"] = f"too much valid depth removed: valid_keep_ratio={valid_keep_ratio:.3f}; reverted to depth-filtered mask"
+#         info["valid_count_after"] = valid_count
+#         info["valid_keep_ratio"] = 1.0
+#         return (mask01, depth_masked, info) if return_info else (mask01, depth_masked)
+#
+#     return (mask_after, depth_after, info) if return_info else (mask_after, depth_after)
 
 def save_spine_column_length_debug(
     shot_dir: Path,
@@ -9512,7 +9582,7 @@ def _run_recognition_core_like_offline(
     print(f"[TIME]{debug_prefix} SAM total     : {sam_end - sam_start:.3f} sec")
 
     # ===== 3) OCR終了待ち =====
-    ocr_stdout = wait_ocr_subprocess(ocr_proc, timeout=120.0)
+    ocr_stdout = wait_ocr_subprocess(ocr_proc, timeout=120.0, masks=masks)
     ocr_end = time.perf_counter()
     if ocr_stdout.strip():
         print(ocr_stdout, end="" if ocr_stdout.endswith("\n") else "\n")

@@ -1,0 +1,83 @@
+[
+  {
+    "book_name": "ONE PIECE",
+    "display_name": "集英社",
+    "SPEC_1": "尾田栄一郎",
+    "SPEC_2": "1",
+    "ISBN_number": "9784041602539",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  }, 
+  {
+    "book_name": "ONE PIECE",
+    "display_name": "集英社",
+    "SPEC_1": "尾田栄一郎",
+    "SPEC_2": "11",
+    "ISBN_number": "9784041602539",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  }, 
+  {
+    "book_name": "ONE PIECE",
+    "display_name": "集英社",
+    "SPEC_1": "尾田栄一郎",
+    "SPEC_2": "12",
+    "ISBN_number": "9784041602539",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  }, 
+  {
+    "book_name": "ONE PIECE",
+    "display_name": "集英社",
+    "SPEC_1": "尾田栄一郎",
+    "SPEC_2": "44",
+    "ISBN_number": "9784041602539",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  }, 
+  {
+    "book_name": "ONE PIECE",
+    "display_name": "集英社",
+    "SPEC_1": "尾田栄一郎",
+    "SPEC_2": "49",
+    "ISBN_number": "9784041602539",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  }, 
+  {
+    "book_name": "ONE PIECE",
+    "display_name": "集英社",
+    "SPEC_1": "尾田栄一郎",
+    "SPEC_2": "五十三",
+    "ISBN_number": "9784041602539",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  }, 
+  {
+    "book_name": "ONE PIECE",
+    "display_name": "集英社",
+    "SPEC_1": "尾田栄一郎",
+    "SPEC_2": "62",
+    "ISBN_number": "9784041602539",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  }, 
+  {
+    "book_name": "ONE PIECE",
+    "display_name": "集英社",
+    "SPEC_1": "尾田栄一郎",
+    "SPEC_2": "68",
+    "ISBN_number": "9784041602539",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  }, 
+  {
+    "book_name": "ONE PIECE",
+    "display_name": "集英社",
+    "SPEC_1": "尾田栄一郎",
+    "SPEC_2": "89",
+    "ISBN_number": "9784041602539",
+    "bookshelf_ID": "1-1-1-1",
+    "book_width": "14"
+  }
+]

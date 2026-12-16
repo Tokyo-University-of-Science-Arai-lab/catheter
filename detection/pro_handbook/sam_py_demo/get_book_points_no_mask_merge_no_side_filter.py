@@ -654,6 +654,84 @@ def _device_info(device, key):
         return None
 
 
+def _rgbd_config(width: int, height: int, fps: int, *, with_ir: bool):
+    cfg = rs.config()
+    cfg.enable_stream(rs.stream.color, width, height, rs.format.bgr8, fps)
+    cfg.enable_stream(rs.stream.depth, width, height, rs.format.z16, fps)
+    if with_ir:
+        cfg.enable_stream(rs.stream.infrared, 1, width, height, rs.format.y8, fps)
+        cfg.enable_stream(rs.stream.infrared, 2, width, height, rs.format.y8, fps)
+    return cfg
+
+
+def _rs_intrinsics_dict(intr) -> dict:
+    return {
+        "width": int(intr.width),
+        "height": int(intr.height),
+        "fx": float(intr.fx),
+        "fy": float(intr.fy),
+        "ppx": float(intr.ppx),
+        "ppy": float(intr.ppy),
+        "model": str(intr.model),
+        "coeffs": [float(value) for value in intr.coeffs],
+    }
+
+
+def _rs_extrinsics_dict(extr) -> dict:
+    return {
+        "rotation": np.asarray(extr.rotation, dtype=float).reshape(3, 3).T.tolist(),
+        "translation_m": [float(value) for value in extr.translation],
+    }
+
+
+def _save_ffs_stereo_inputs(shot_dir: Path, profile, frames, unfiltered_depth_frame) -> None:
+    """FFS 比較用の入力を保存する．失敗しても本番の撮影・認識は止めない．
+
+    保存物: infrared_left.png / infrared_right.png（同一フレームセット），
+    after_init_depth_unfiltered.npy（RGB に align 済み・本番フィルタ前），
+    stereo_calibration.json（赤外線・RGB の内部/外部パラメータ）．
+    """
+    try:
+        ir_left = frames.get_infrared_frame(1)
+        ir_right = frames.get_infrared_frame(2)
+        if not ir_left or not ir_right:
+            raise RuntimeError("infrared frames are missing from the frameset")
+        cv2.imwrite(str(shot_dir / "infrared_left.png"), np.asanyarray(ir_left.get_data()))
+        cv2.imwrite(str(shot_dir / "infrared_right.png"), np.asanyarray(ir_right.get_data()))
+        np.save(
+            shot_dir / "after_init_depth_unfiltered.npy",
+            np.asanyarray(unfiltered_depth_frame.get_data()).copy(),
+        )
+        color_profile = rs.video_stream_profile(profile.get_stream(rs.stream.color))
+        left_profile = rs.video_stream_profile(profile.get_stream(rs.stream.infrared, 1))
+        right_profile = rs.video_stream_profile(profile.get_stream(rs.stream.infrared, 2))
+        _write_json(
+            shot_dir / "stereo_calibration.json",
+            {
+                "color_intrinsics": _rs_intrinsics_dict(color_profile.get_intrinsics()),
+                "infrared_left_intrinsics": _rs_intrinsics_dict(left_profile.get_intrinsics()),
+                "infrared_right_intrinsics": _rs_intrinsics_dict(right_profile.get_intrinsics()),
+                "infrared_left_to_right": _rs_extrinsics_dict(
+                    left_profile.get_extrinsics_to(right_profile)
+                ),
+                "infrared_left_to_color": _rs_extrinsics_dict(
+                    left_profile.get_extrinsics_to(color_profile)
+                ),
+                "depth_scale": float(
+                    profile.get_device().first_depth_sensor().get_depth_scale()
+                ),
+                # compare_rs_vs_ffs_depth.ROTATION_CONVENTION と一致させること
+                "rotation_convention": "R_row_major_transposed_from_librealsense",
+                "frame_numbers": {
+                    "infrared_left": int(ir_left.get_frame_number()),
+                    "infrared_right": int(ir_right.get_frame_number()),
+                },
+            },
+        )
+    except Exception as exc:
+        print(f"[REALSENSE][FFS] failed to save stereo inputs (recognition continues): {exc}")
+
+
 def capture_rgbd_once_no_mask_merge_no_side_filter(
     shot_dir: str | Path,
     *,
@@ -670,24 +748,38 @@ def capture_rgbd_once_no_mask_merge_no_side_filter(
     """
     shot_dir = Path(shot_dir).expanduser().resolve()
     pipe = rs.pipeline()
-    cfg = rs.config()
-    cfg.enable_stream(rs.stream.color, width, height, rs.format.bgr8, fps)
-    cfg.enable_stream(rs.stream.depth, width, height, rs.format.z16, fps)
     align = rs.align(rs.stream.color)
     profile = None
     started = False
     capture_timestamp = datetime.now().astimezone()
+    # FFS 比較用に左右赤外線画像も同じフレームセットで保存する（2026-12-02 追加）．
+    # 本番の認識は従来どおり RealSense 深度だけを使う．赤外線ストリームが有効化
+    # できない場合は従来の color+depth 構成で撮影を続ける．FFS_SAVE_IR=0 で無効．
+    want_ir = os.environ.get("FFS_SAVE_IR", "1") != "0"
+    ir_enabled = False
     try:
-        profile = pipe.start(cfg)
+        if want_ir:
+            try:
+                profile = pipe.start(_rgbd_config(width, height, fps, with_ir=True))
+                ir_enabled = True
+            except Exception as exc:
+                print(f"[REALSENSE][FFS] IR streams unavailable, capturing RGB-D only: {exc}")
+        if profile is None:
+            profile = pipe.start(_rgbd_config(width, height, fps, with_ir=False))
         started = True
         for _ in range(10):
             pipe.wait_for_frames()
         frames = pipe.wait_for_frames()
         aligned = align.process(frames)
-        depth_frame = current.depth_filter_like_viewer(aligned.get_depth_frame())
+        unfiltered_depth_frame = aligned.get_depth_frame()
+        depth_frame = current.depth_filter_like_viewer(unfiltered_depth_frame)
         color_frame = aligned.get_color_frame()
         if not depth_frame or not color_frame:
             raise RuntimeError("aligned RealSense color/depth frame is unavailable")
+        if ir_enabled:
+            _save_ffs_stereo_inputs(
+                shot_dir, profile, frames, unfiltered_depth_frame
+            )
 
         color_np = np.asanyarray(color_frame.get_data())
         depth_np = np.asanyarray(depth_frame.get_data())
@@ -746,7 +838,11 @@ def capture_rgbd_once_no_mask_merge_no_side_filter(
                 "fps": fps,
                 "color": "bgr8",
                 "depth": "z16",
+                "infrared_1_2": "y8" if ir_enabled else None,
             },
+            "ffs_stereo_inputs_saved": bool(
+                ir_enabled and (shot_dir / "infrared_right.png").is_file()
+            ),
         }
         _write_json(shot_dir / "realsense_capture_metadata.json", metadata)
         return color_np, depth_np, intr, depth_scale, metadata

@@ -59,8 +59,14 @@ def run_capture_and_pca_offline_sam3_refined_sam2_width(
     depth_merge_tolerance_raw=30,
     mask_width_mode=DEFAULT_MASK_PCA_WIDTH_MODE,
     selected_mask_override=None,
+    query_expiration=None,
+    query_spec_2=None,
 ):
-    """Run current refine-only recognition, replacing only its returned width."""
+    """Run current refine-only recognition, replacing only its returned width.
+
+    query_expiration: マスタに同じ型番の行が複数あるとき、探す行を有効期限で指定する(2026-12-04)。
+    query_spec_2: 同じく SPEC_2（漫画の巻数など）で探す行を指定する(2026-12-11)。
+    """
     shot_dir = Path(shot_dir).expanduser().resolve()
     base = run_capture_and_pca_offline_sam3_refined_median_depth(
         query,
@@ -71,6 +77,8 @@ def run_capture_and_pca_offline_sam3_refined_sam2_width(
         depth_scale=depth_scale,
         depth_merge_tolerance_raw=depth_merge_tolerance_raw,
         selected_mask_override=selected_mask_override,
+        query_expiration=query_expiration,
+        query_spec_2=query_spec_2,
     )
 
     mask_path = shot_dir / "selected_mask_refined.png"
@@ -175,6 +183,8 @@ def run_capture_and_pca_sam3_refined_sam2_width(
     *,
     shot_dir=None,
     mask_width_mode=DEFAULT_MASK_PCA_WIDTH_MODE,
+    query_expiration=None,
+    query_spec_2=None,
 ):
     """Live-compatible API; capture once, then run the offline width-only path."""
     if shot_dir is None:
@@ -199,6 +209,8 @@ def run_capture_and_pca_sam3_refined_sam2_width(
         depth_scale=depth_scale,
         mask_width_mode=mask_width_mode,
         selected_mask_override=selected_mask_override,
+        query_expiration=query_expiration,
+        query_spec_2=query_spec_2,
     )
     if roc_live.active("retrieval"):
         roc_live.set_retrieval_result_context(shot_dir)

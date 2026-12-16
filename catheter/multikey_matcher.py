@@ -75,12 +75,28 @@ except Exception:  # scipy が無い環境では貪欲法にフォールバッ�
 # 2026-10-22: 実機取り出しの本番既定を、今週の試験・改良で検証済みの0911版に統一
 # (以前の既定master_catheter_20260216.json→master_catheter_reco.jsonは30件で、
 # 今週の検証(33件、0911版)とは別物だった)。
+# 2026-12-03: 把持可能範囲(ハンド中心±13cm)を1ブースとし、ブース1-1-1-1の
+# 17品目(1203版)に切り替え。0911版に戻すときはここと
+# Retrieval_integration.yaml の books.master_file を両方書き換える。
 DEFAULT_MASTER_JSON = (
-    Path(__file__).resolve().parents[1] / "master_json" / "master_catheter_0911.json"
-)
+    Path(__file__).resolve().parents[1] / "master_json" / "master_catheter_1204.json"
+)  # 2026-12-04: 1203_2（OPTIMA/i-ED COIL/Wallaby/SL-10/Axium Prime）→ 1204（16品目）に切り替え
 
 # 低信頼のOCR断片はゴミ文字になりやすいので落とす
 MIN_REC_SCORE = 0.5
+
+# 2026-12-04 案D: 寸法(spec)の単位を、OCRの文字のかたまり(ブロック)で判定する。
+#   - 数字と同じブロック内の直後の英字 → 単位として信用(マスタと違えば今まで通り0点)
+#   - 数字がブロック末尾で、次の別ブロックが英字だけの短い語 → マスタの単位と同じなら100点、
+#     違えば UNIT_SEPARATE_MISMATCH_SCORE 点(無関係な語で0点にしない)
+# 背景: Wallabyの箱で "20" と "UNO"(ロゴ)が別ブロックなのに "20 UNO" とつながれ、単位unoと
+# 解釈されて正しい箱の寸法が0点になり、ブース外の同型番の箱を選んでいた(2026-12-03 F3件)。
+# 検証: reco/単位判定_OCR塊_20261203/ (1203の20枚 +3, 0911 +5, ROOB-1・距離別 ±0、悪化なし)。
+# 80点では ROOB-1 で1件悪化(不確かな寸法点が期限の差を上回る)したため60点。
+# MULTIKEY_UNIT_BY_BLOCK=0 で従来の判定に戻せる。
+UNIT_BY_BLOCK = os.environ.get("MULTIKEY_UNIT_BY_BLOCK", "1") != "0"
+UNIT_SEPARATE_MISMATCH_SCORE = 60.0
+UNIT_SEPARATE_MAX_LEN = 5  # 別ブロックの単位候補として見る語の最大文字数
 
 # 従来手法（比較実験用）: 環境変数 MULTIKEY_LEGACY=1 で有効になる。
 # query(book_name = REF) 1本だけで採点し、領域ごとに独立して最尤候補を選ぶ
@@ -178,6 +194,17 @@ MIN_KEY_TEXT_LEN_FOR_MATCH = 3
 # 多品目混在データセットでの影響が未検証(2026-08-28時点、実データ50/127件で
 # 選択結果が変化、大半が目視未レビュー)なため、比較用に環境変数
 # MULTIKEY_SCORE_COMBINE=centered_max で明示的に戻せるようにしてある。
+# 2026-12-11: 背表紙ごとの正立 OCR（per_mask_ocr.py が書く ocr_per_mask.json）の使い方。
+#   "0"       使わない（従来どおり画像全体の OCR だけ）
+#   "replace" マスクの文字列を背表紙ごとの OCR の結果に置き換える
+#   "union"   画像全体の OCR の文字列の後ろに背表紙ごとの OCR の結果を足す
+#   "best"    マスクごとに、信頼度の高い文字が多い方（画像全体 / 背表紙ごと）を採る
+#   "best_union" best で背表紙ごとの方が良いマスクだけ、画像全体の文字列に足す
+# 既定は best_union（2026-12-11、カテーテル試験532件で正誤の変化なし・漫画「本気」で巻の
+# 識別 3→12/12。認識時間は約0.8秒増える。比較は 実験データ/正立OCRカテーテル比較_20261211/）。
+# MULTIKEY_PER_MASK_OCR=0 で従来どおり。
+PER_MASK_OCR_MODE = os.environ.get("MULTIKEY_PER_MASK_OCR", "best_union").strip().lower()
+
 SCORE_COMBINE_METHOD = os.environ.get("MULTIKEY_SCORE_COMBINE", "raw_sum").strip().lower()
 
 FORCED_ANGLE = 90
@@ -243,6 +270,71 @@ def _digits_only(s: str) -> str:
     return re.sub(r"\D", "", s or "")
 
 
+# ===== 漢数字 → 算用数字（2026-12-11、漫画の巻数「巻十一」「四十四」対応） =====
+# SPEC の数値比較は算用数字しか拾わないため、漫画の背表紙の漢数字の巻数が常に0点だった。
+# 数値比較の直前だけ OCR テキストの漢数字を算用数字に直す（マスタ側は算用数字で書く）。
+# 人名などの一部（「尾田栄一郎」の「一」、OCR が長音「ー」を「一」と読んだ「パル一ン」）を
+# 数字にしないよう、直すのは次のどちらかに当たる並びだけにする:
+#   - 直前が「巻/卷/第」、または直後が「巻/卷」
+#   - 前後が漢字・かなでない（空白・英数字・文字列の端）で、2文字以上の並び。
+#     単独の1文字（「一」「二」など）は長音・ダッシュの誤読やノイズが多いので除く
+#     （カテーテルの OCR 3158 件で、単独の「二」が数字化されたのは3件、すべてノイズだった）
+_KANJI_DIGIT = {"〇": 0, "零": 0, "一": 1, "二": 2, "三": 3, "四": 4,
+                "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_KANJI_UNIT = {"十": 10, "百": 100, "千": 1000}
+_KANJI_NUM_RUN = re.compile(r"[〇零一二三四五六七八九十百千]+")
+_CJK_CHAR = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+_VOLUME_BEFORE = set("巻卷第")
+_VOLUME_AFTER = set("巻卷")
+
+
+def _kanji_run_to_int(run: str) -> int | None:
+    """「四十四」→44、「十一」→11、「百二」→102、「一〇」→10。解釈できなければ None。"""
+    if not any(c in _KANJI_UNIT for c in run):
+        return int("".join(str(_KANJI_DIGIT[c]) for c in run))  # 「一〇」のような位取り表記
+    total, cur = 0, None
+    for c in run:
+        if c in _KANJI_DIGIT:
+            if cur is not None:
+                return None  # 「二三十」のような並びは解釈しない
+            cur = _KANJI_DIGIT[c]
+        else:
+            total += (1 if cur is None else cur) * _KANJI_UNIT[c]
+            cur = None
+    return total + (cur or 0)
+
+
+def _kanji_numerals_to_digits(text: str) -> tuple[str, list[int]]:
+    """text の漢数字の並びを算用数字に直す。戻り値は (変換後, 各文字の元の位置)。
+
+    元の位置は block_ids（文字ごとの OCR ブロック番号）を変換後の文字列に合わせるのに使う。
+    """
+    out: list[str] = []
+    idx: list[int] = []
+    pos = 0
+    for m in _KANJI_NUM_RUN.finditer(text):
+        a, b = m.span()
+        run = m.group()
+        prev_c = text[a - 1] if a > 0 else ""
+        next_c = text[b] if b < len(text) else ""
+        volume_mark = prev_c in _VOLUME_BEFORE or next_c in _VOLUME_AFTER
+        isolated = not _CJK_CHAR.match(prev_c or " ") and not _CJK_CHAR.match(next_c or " ")
+        value = _kanji_run_to_int(run) if (volume_mark or (isolated and len(run) >= 2)) else None
+        if value is None:
+            continue
+        out.append(text[pos:a]); idx.extend(range(pos, a))
+        digits = str(value)
+        # 変換後の数字が前後の英数字とくっついて別の数にならないよう空白で区切る
+        if prev_c.isalnum() and not _CJK_CHAR.match(prev_c):
+            out.append(" "); idx.append(a)
+        out.append(digits); idx.extend([a] * len(digits))
+        if next_c.isalnum() and not _CJK_CHAR.match(next_c):
+            out.append(" "); idx.append(b - 1)
+        pos = b
+    out.append(text[pos:]); idx.extend(range(pos, len(text)))
+    return "".join(out), idx
+
+
 def _safe_name(s: str) -> str:
     return "".join(c if c.isalnum() or c in "-_." else "_" for c in (s or ""))
 
@@ -272,11 +364,66 @@ def _looks_like_plausible_identifier(text: str) -> bool:
     return has_long_digit_run or has_alnum_mix or looks_like_date
 
 
+def _block_ids_from_parts(parts: list[str]) -> list[int]:
+    """" ".join(parts) の各文字が何番目のブロック由来か(区切りの空白は -1)。"""
+    ids: list[int] = []
+    for k, part in enumerate(parts):
+        if k:
+            ids.append(-1)
+        ids.extend([k] * len(part))
+    return ids
+
+
+# 2026-12-04: 数値の正規表現。".014 in" のように小数点で始まる数を 0.014 として読む
+# (以前は "014" → 14 と読み、i-ED の箱の「14」が SpiderFX の ".014 in" と一致していた。
+# reco/OCR読み取り不足_20261204 参照)。直前が数字や小数点のときは小数点始まりとみなさない
+# ("4.0.014" のような並びで二重に読まないため)。
+_NUM_RE = r"(?:(?<![\d.])\.\d+|\d+(?:\.\d+)?)"
+
+
+def _extract_value_unit_pairs_by_block(s: str, ids: list[int]) -> list[tuple[float, str, bool]]:
+    """案D: (数値, 単位, 単位が数字と同じブロック内か) を取り出す。単位が無ければ ""。
+
+    s と ids は同じ長さ(s は日付・REF等を空白で伏せた後の文字列で、位置は変わらない)。
+    """
+    out: list[tuple[float, str, bool]] = []
+    n = len(s)
+    for m in re.finditer(_NUM_RE, s):
+        b, e = m.start(), m.end()
+        if b >= len(ids) or ids[b] < 0:
+            continue
+        bid = ids[b]
+        # 同じブロック内で直後(空白を挟んでもよい)の英字
+        j = e
+        while j < n and s[j] == " " and j + 1 < n and ids[j + 1] == bid:
+            j += 1
+        k = j
+        while k < n and ids[k] == bid and s[k].isascii() and s[k].isalpha():
+            k += 1
+        if k > j:
+            out.append((float(m.group()), s[j:k].lower(), True))
+            continue
+        # 数字がブロックの末尾なら、次の別ブロックの短い英字語を単位候補にする
+        j = e
+        while j < n and s[j] == " ":
+            j += 1
+        if j < n and ids[j] >= 0 and ids[j] != bid:
+            k = j
+            while k < n and ids[k] == ids[j] and s[k].isascii() and s[k].isalpha():
+                k += 1
+            word_ends = k >= n or ids[k] != ids[j] or s[k] in " ."
+            if k > j and k - j <= UNIT_SEPARATE_MAX_LEN and word_ends:
+                out.append((float(m.group()), s[j:k].lower(), False))
+                continue
+        out.append((float(m.group()), "", True))
+    return out
+
+
 def _extract_value_unit_pairs(s: str) -> list[tuple[float, str]]:
     """"1.5 mm"、"2cm"のような(数値, 単位)のペアを文字列から全て抜き出す。
     単位が読めない/無い場合は unit="" になる。"""
     pairs = []
-    for m in re.finditer(r"(\d+(?:\.\d+)?)\s*([A-Za-z]*)", s):
+    for m in re.finditer(r"(" + _NUM_RE + r")\s*([A-Za-z]*)", s):
         pairs.append((float(m.group(1)), m.group(2).lower()))
     return pairs
 
@@ -382,26 +529,87 @@ def _mask_spans(s: str, spans: list[tuple[int, int]]) -> str:
     return "".join(out)
 
 
-def _score_keys(keys_of_entry: list[tuple[str, str, bool, bool]], combined: str) -> list[float]:
+# 2026-12-04: 商品名の照合で、空白と語順の違いを吸収する(MULTIKEY_NAME_FLEX=0 で従来どおり)。
+# 実例: "CHIKAI 10" と OCR の "CHIKAI10"、"Wallaby Avenir Coil System" と
+# "Coil System WallabyAvenir"(語順違い)で点が下がっていた。
+NAME_FLEX = os.environ.get("MULTIKEY_NAME_FLEX", "1") != "0"
+
+
+def _display_name_score(key: str, combined: str) -> float:
+    """商品名の点 = 次の3つの最大値。
+    1. 従来どおり(_key_score: 正規化した文字列どうしの partial_ratio)
+    2. 両方から空白を除いた文字列どうしの partial_ratio
+    3. 商品名を語(3文字以上)に分け、各語の partial_ratio(空白除去後の OCR 文字列に対して)を
+       文字数で重み付け平均したもの(語の順番は問わない。2語以上あるときだけ)
+    """
+    base = _key_score(key, combined)
+    k = _normalize(key)
+    c_ns = _normalize(combined).replace(" ", "")
+    k_ns = k.replace(" ", "")
+    if min(len(k_ns), len(c_ns)) < MIN_KEY_TEXT_LEN_FOR_MATCH:
+        return base
+    best = max(base, float(fuzz.partial_ratio(k_ns, c_ns)))
+    words = [w for w in re.split(r"[\s\-/]+", k) if len(w) >= MIN_KEY_TEXT_LEN_FOR_MATCH]
+    if len(words) >= 2:
+        tot = sum(len(w) for w in words)
+        best = max(best, sum(len(w) * fuzz.partial_ratio(w, c_ns) for w in words) / tot)
+    return best
+
+
+def _consumed_spans_for_name_words(
+    key: str, combined_norm: str, idx_map: list[int],
+) -> list[tuple[int, int]]:
+    """商品名の語(3文字以上)ごとに、OCR 文字列で一致した場所を combined(正規化前)の
+    位置で返す。語の点が MASK_CONSUME_MIN_SCORE 未満の語は外さない。"""
+    spans: list[tuple[int, int]] = []
+    for w in re.split(r"[\s\-/]+", _normalize(key)):
+        if len(w) < MIN_KEY_TEXT_LEN_FOR_MATCH:
+            continue
+        align = fuzz.partial_ratio_alignment(w, combined_norm)
+        if align is None or align.score < MASK_CONSUME_MIN_SCORE or align.dest_end <= align.dest_start:
+            continue
+        spans.append((idx_map[align.dest_start], idx_map[align.dest_end - 1] + 1))
+    return spans
+
+
+def _score_keys(
+    keys_of_entry: list[tuple[str, str, bool, bool]],
+    combined: str,
+    block_ids: list[int] | None = None,
+) -> list[float]:
     """1つの(マスク, マスタ品目)ペアについて、_keys_of()の5項目を順番に採点する。
 
     REF→商品名→使用期限→spec_1→spec_2 の順(_keys_of()の並びそのもの)で処理し、
     REF/商品名/使用期限で実際に使われた範囲(スコアがMASK_CONSUME_MIN_SCORE以上の
     場合のみ)を、それより後のspec採点のcombinedから除外していく。
+
+    block_ids: combined の各文字のOCRブロック番号(_block_ids_from_parts)。渡されて
+    UNIT_BY_BLOCK が有効なら、寸法の単位を案Dで判定する。None なら従来どおり。
     """
     combined_norm, idx_map = _normalize_with_map(combined)
     consumed_spans: list[tuple[int, int]] = []
     scores: list[float] = []
-    for _, key, is_date, is_numeric in keys_of_entry:
+    for kind, key, is_date, is_numeric in keys_of_entry:
         if is_numeric:
             masked = _mask_spans(combined, consumed_spans)
-            scores.append(_key_score(key, masked, is_numeric=True))
+            ids = block_ids if (UNIT_BY_BLOCK and block_ids is not None
+                                and len(block_ids) == len(combined)) else None
+            scores.append(_key_score(key, masked, is_numeric=True, block_ids=ids))
             continue
 
-        score = _key_score(key, combined, is_date=is_date, is_numeric=is_numeric)
+        if kind == "display_name" and NAME_FLEX:
+            score = _display_name_score(key, combined)
+        else:
+            score = _key_score(key, combined, is_date=is_date, is_numeric=is_numeric)
         scores.append(score)
 
         if score >= MASK_CONSUME_MIN_SCORE:
+            if kind == "display_name" and NAME_FLEX:
+                # 2026-12-04: 商品名は語ごとに一致した場所だけを外す。文字列全体の
+                # partial_ratio の位置で外すと、語順が違うときに一致範囲がずれて、
+                # 直後の寸法(例 "1.5 mm")まで巻き込んで消していた。
+                consumed_spans.extend(_consumed_spans_for_name_words(key, combined_norm, idx_map))
+                continue
             span = (
                 _consumed_span_for_date(key, combined)
                 if is_date
@@ -412,7 +620,8 @@ def _score_keys(keys_of_entry: list[tuple[str, str, bool, bool]], combined: str)
     return scores
 
 
-def _key_score(key: str, combined: str, *, is_date: bool = False, is_numeric: bool = False) -> float:
+def _key_score(key: str, combined: str, *, is_date: bool = False, is_numeric: bool = False,
+               block_ids: list[int] | None = None) -> float:
     """
     1キーに対するスコア（0〜100）。
 
@@ -442,17 +651,45 @@ def _key_score(key: str, combined: str, *, is_date: bool = False, is_numeric: bo
         return float(max(fuzz.ratio(k, c) for c in cands))
 
     if is_numeric:
+        # 2026-12-11: OCR テキストの漢数字（漫画の巻数など）を算用数字に直してから比べる
+        converted, src_idx = _kanji_numerals_to_digits(combined)
+        if converted != combined:
+            if block_ids is not None:
+                block_ids = [block_ids[i] for i in src_idx]
+            combined = converted
         # 2026-08-25試験導入: SPEC_1/SPEC_2("1.5 mm"、"2 cm"等)は数値そのものに
         # 意味があり、fuzz.partial_ratioでは"2cm"と"3cm"のような1文字違いの短い
         # 文字列を区別できない(実データで確認、OPTIMA系列で誤認識の主因になった)。
         # 数値部分を抜き出して一致判定する。単位まで一致すれば満点、片側の単位が
         # 読めていない場合は減点、単位が明確に食い違う場合は不一致とみなす。
+        # 2026-12-11: マスタ側が漢数字だけ（漫画の巻数「五十三」など）のときも数字に直す
+        if _KANJI_NUM_RUN.fullmatch(key.strip() or "-"):
+            value = _kanji_run_to_int(key.strip())
+            if value is not None:
+                key = str(value)
         key_pairs = _extract_value_unit_pairs(key)
         if not key_pairs:
             return 0.0
         # 2026-10-16: 日付・REFコードらしい並びに含まれる数字を候補から除外してから
         # 抽出する(_mask_date_and_refcode_spans参照)。keyはマスタの信頼できる値
         # なのでマスクしない。
+        if block_ids is not None:
+            # 案D(2026-12-04): 単位をOCRブロックで判定する
+            best = 0.0
+            for kv, ku in key_pairs:
+                for cv, cu, same_block in _extract_value_unit_pairs_by_block(
+                        _mask_date_and_refcode_spans(combined), block_ids):
+                    if kv != cv:
+                        continue
+                    if ku and cu:
+                        if ku == cu:
+                            best = max(best, 100.0)
+                        elif not same_block:
+                            best = max(best, UNIT_SEPARATE_MISMATCH_SCORE)
+                        # 同じブロック内で単位が食い違う → 別の数値とみなし加点しない
+                    else:
+                        best = max(best, 80.0)
+            return best
         combined_pairs = _extract_value_unit_pairs(_mask_date_and_refcode_spans(combined))
         if not combined_pairs:
             return 0.0
@@ -585,6 +822,11 @@ def _looks_like_bare_unit(text: str) -> bool:
 
 
 def _order_bucket_texts(items: list[tuple[float, float, float, str]]) -> str:
+    """1つのマスクに帰属したOCR文字を読み順に並べて空白で結合する(_order_bucket_parts参照)。"""
+    return " ".join(_order_bucket_parts(items))
+
+
+def _order_bucket_parts(items: list[tuple[float, float, float, str]]) -> list[str]:
     """1つのマスクに帰属したOCR文字を、読み順に並べて結合する。
 
     2026-10-16追加: 数値と単位が別々のOCR文字列として離れて検出され、読み順
@@ -609,7 +851,7 @@ def _order_bucket_texts(items: list[tuple[float, float, float, str]]) -> str:
     これまでと全く同じ挙動になる。
     """
     if len(items) <= 1:
-        return " ".join(t for *_, t in items)
+        return [t for *_, t in items]
 
     # 旧実装は(-Y, text)のタプルをsortedに渡していたため、Yが同値の場合は
     # textの辞書順でタイブレークされていた。挙動を完全に保つため、ここでも
@@ -649,17 +891,25 @@ def _order_bucket_texts(items: list[tuple[float, float, float, str]]) -> str:
         parts.append(it[3])
         if i in pair_for_value:
             parts.append(ordered[pair_for_value[i]][3])
-    return " ".join(parts)
+    return parts
 
 
-def _collect_mask_texts(
+def _collect_mask_texts(ocr_json_path: Path, masks: list, rgb_path: Path,
+                        forced_angle: int = FORCED_ANGLE) -> tuple[list[str], list[dict | None], list[dict]]:
+    """従来の入口(戻り値3つ)。ブロック情報も要るときは _collect_mask_texts_with_blocks。"""
+    combined, boxes, debug, _ = _collect_mask_texts_with_blocks(ocr_json_path, masks, rgb_path, forced_angle)
+    return combined, boxes, debug
+
+
+def _collect_mask_texts_with_blocks(
     ocr_json_path: Path,
     masks: list,
     rgb_path: Path,
     forced_angle: int = FORCED_ANGLE,
-) -> tuple[list[str], list[dict | None], list[dict]]:
+) -> tuple[list[str], list[dict | None], list[dict], list[list[int]]]:
     """
     OCR文字を各マスクへ割り当て、マスクごとの結合テキストを作る。
+    戻り値の4つ目は、結合テキストの各文字のOCRブロック番号(案D用)。
 
     重要: 文字は「読み順」に並べて結合する。
     fuzz.partial_ratio は連続部分列を見るため、並びが崩れると
@@ -681,6 +931,7 @@ def _collect_mask_texts(
     boxes = [_mask_bbox(mb) for mb in mask_bins]
 
     buckets: list[list[tuple[float, float, float, str]]] = [[] for _ in masks]
+    bucket_scores: list[list[float]] = [[] for _ in masks]  # 2026-12-11: best 方式の向き比較用
     debug: list[dict] = []
 
     for idx, (poly, text, sc) in enumerate(zip(polys, texts, scores), start=1):
@@ -721,6 +972,7 @@ def _collect_mask_texts(
             x_height = x2 - x1
             y_avg = (y1 + y2) / 2.0
             buckets[best_i].append((x_center, x_height, y_avg, text))
+            bucket_scores[best_i].append(float(sc))
             debug.append({
                 "ocr_index": idx, "text": text,
                 "matched": f"mask_{best_i + 1}", "overlap_ratio": round(best_ratio, 3),
@@ -728,8 +980,69 @@ def _collect_mask_texts(
         else:
             debug.append({"ocr_index": idx, "text": text, "matched": None, "overlap_ratio": 0.0})
 
-    combined = [_order_bucket_texts(b) for b in buckets]
-    return combined, boxes, debug
+    parts = [_order_bucket_parts(b) for b in buckets]
+    per_mask = _load_per_mask_ocr_parts(Path(ocr_json_path).parent, len(masks))
+    if per_mask is not None:
+        per_parts, per_scores = per_mask
+        if PER_MASK_OCR_MODE == "replace":
+            parts = per_parts
+        elif PER_MASK_OCR_MODE == "union":
+            parts = [a + b for a, b in zip(parts, per_parts)]
+        elif PER_MASK_OCR_MODE == "best":
+            # マスクごとに、画像全体の OCR（背表紙を横にした向き）と背表紙ごとの OCR
+            # （縦にした向き）のうち、信頼度の高い文字の数が多い方を採る
+            parts = [b if _confident_chars(b, bs) > _confident_chars(a, as_) else a
+                     for a, as_, b, bs in zip(parts, bucket_scores, per_parts, per_scores)]
+        elif PER_MASK_OCR_MODE == "best_union":
+            # best と同じ比べ方で背表紙ごとの方が良いマスクだけ、画像全体の文字列に足す
+            # （画像全体の OCR で読めていた文字は捨てない）
+            parts = [a + b if _confident_chars(b, bs) > _confident_chars(a, as_) else a
+                     for a, as_, b, bs in zip(parts, bucket_scores, per_parts, per_scores)]
+    combined = [" ".join(p) for p in parts]
+    block_ids = [_block_ids_from_parts(p) for p in parts]
+    return combined, boxes, debug, block_ids
+
+
+PER_MASK_CONFIDENT_SCORE = 0.8
+
+
+def _confident_chars(texts: list[str], scores: list[float]) -> int:
+    """信頼度 PER_MASK_CONFIDENT_SCORE 以上の OCR のかたまりの文字数の合計。"""
+    by_text: dict[str, float] = {}
+    for t, sc in zip(texts, scores):
+        by_text[t] = max(by_text.get(t, 0.0), sc)
+    return sum(len(t) for t in texts if by_text.get(t, 0.0) >= PER_MASK_CONFIDENT_SCORE)
+
+
+def _load_per_mask_ocr_parts(shot_dir: Path, n_masks: int) -> tuple[list[list[str]], list[list[float]]] | None:
+    """ocr_per_mask.json からマスクごとの文字列（OCR のかたまりの一覧）を読む。
+
+    PER_MASK_OCR_MODE が "0"、ファイルが無い、マスク数が合わないときは None（従来どおり）。
+    1つのかたまりが1ブロックになる（案Dの単位判定は同じ仕組みで働く）。
+    """
+    if PER_MASK_OCR_MODE not in ("replace", "union", "best", "best_union"):
+        return None
+    path = Path(shot_dir) / "ocr_per_mask.json"
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as e:
+        print(f"[multikey] ocr_per_mask.json を読めませんでした（従来どおり）: {e}")
+        return None
+    masks = data.get("masks", [])
+    if len(masks) != n_masks:
+        print(f"[multikey] ocr_per_mask.json のマスク数 {len(masks)} が {n_masks} と違うため使いません")
+        return None
+    out, out_scores = [], []
+    for m in masks:
+        texts = m.get("rec_texts", []) or []
+        scores = m.get("rec_scores", []) or [1.0] * len(texts)
+        kept = [(t.strip(), float(sc)) for t, sc in zip(texts, scores)
+                if t and t.strip() and float(sc) >= MIN_REC_SCORE]
+        out.append([t for t, _ in kept])
+        out_scores.append([sc for _, sc in kept])
+    return out, out_scores
 
 
 # ===== マスタ =====
@@ -1196,6 +1509,8 @@ def match_text_to_mask_main(
     use_multikey: bool | None = None,
     save_all_assignments: bool = False,
     save_all_perkey_overlays: bool = False,
+    query_expiration: str | None = None,
+    query_spec_2: str | None = None,
 ) -> list[dict[str, Any]]:
     """
     本番 only_one_tilted.match_text_to_mask_main と同じ入出力。
@@ -1219,12 +1534,20 @@ def match_text_to_mask_main(
     分からない」との指摘を受け、_save_perkey_overlayと同じ形式(選択箇所の拡大＋
     キーごとの凡例)を品目ごとに分けた。対応付けされなかった品目は真っ暗な画像になる。
     既定はFalse。
+
+    query_expiration: 探す品目の有効期限(マスタの "expiration date")。2026-12-04追加。
+    同じ型番(book_name)の行がマスタに複数あるとき、型番と有効期限の両方が一致する行を
+    探す品目とする。省略時・一致する行が無いときは、従来どおり型番が一致する最初の行。
+
+    query_spec_2: 探す品目の SPEC_2。2026-12-11追加。漫画のように同じ書名(book_name)で
+    巻数(SPEC_2)だけが違う行が複数あるとき、SPEC_2 も一致する行を探す品目とする
+    （有効期限で絞った後に適用）。一致する行が無ければ絞らない。
     """
     shot_dir = Path(shot_dir)
     ocr_json_path = shot_dir / "ocr_result.json"
     rgb_path = shot_dir / "after_init_rgb.png"
 
-    combined, boxes, ocr_debug = _collect_mask_texts(ocr_json_path, masks, rgb_path)
+    combined, boxes, ocr_debug, block_ids = _collect_mask_texts_with_blocks(ocr_json_path, masks, rgb_path)
     # 明示指定が無ければ、環境変数 MULTIKEY_LEGACY による既定を使う
     if use_multikey is None:
         use_multikey = not LEGACY_MODE
@@ -1249,8 +1572,23 @@ def match_text_to_mask_main(
 
     # query に対応するマスタ行を探す
     q_norm = _normalize(query)
+    same_ref = [j for j, m in enumerate(master) if _normalize(m.get("book_name", "")) == q_norm]
+    if query_expiration and len(same_ref) > 1:
+        q_exp = _digits_only(str(query_expiration))
+        by_exp = [j for j in same_ref if _digits_only(str(master[j].get("expiration date", ""))) == q_exp]
+        if by_exp:
+            same_ref = by_exp
+        else:
+            print(f"[multikey] 型番 '{query}' で有効期限 '{query_expiration}' の行が無いため、最初の行を使います")
+    if query_spec_2 not in (None, "") and len(same_ref) > 1:
+        q_spec = _normalize(str(query_spec_2))
+        by_spec = [j for j in same_ref if _normalize(str(master[j].get("SPEC_2", ""))) == q_spec]
+        if by_spec:
+            same_ref = by_spec
+        else:
+            print(f"[multikey] 型番 '{query}' で SPEC_2 '{query_spec_2}' の行が無いため、絞らずに選びます")
     target_j = next(
-        (j for j, m in enumerate(master) if _normalize(m.get("book_name", "")) == q_norm),
+        (j for j in same_ref),
         None,
     )
     if target_j is None:
@@ -1261,18 +1599,13 @@ def match_text_to_mask_main(
     n_master = len(master)
 
     # ===== スコア行列 =====
-    # 素朴に max(REF, display_name, 期限) を取ると、識別力の無いキーが勝ってしまう。
-    # 実例: query=MC1715000（期限2028-11-27）に対し、別の箱の '2028-11-15' が
-    #       fuzz.ratio=75 を出し、正解の箱の display_name=66.7 を上回った。
-    # そこで各キーの列から中央値を引いた「その品目らしさの突出度」で比較する。
-    # 期限のように全マスクへ一様に高い値を出すキーは、中央値を引くとほぼ0になり、
-    # 本当に効いているキーだけが残る。
+
     n_keys = 5  # ref, display_name, date, spec_1, spec_2(2026-08-25)
     per_key = np.zeros((n_mask, n_master, n_keys), dtype=np.float64)
     for i in range(n_mask):
         c = combined[i]
         for j, m in enumerate(master):
-            per_key[i, j, :] = _score_keys(_keys_of(m), c)
+            per_key[i, j, :] = _score_keys(_keys_of(m), c, block_ids[i])
 
     centered = np.zeros_like(per_key)
     for j in range(n_master):
