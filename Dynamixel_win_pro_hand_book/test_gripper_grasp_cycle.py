@@ -222,8 +222,8 @@ def main():
             # (前サイクルの最後は閉じた状態で終わるため、
             #  サイクルの先頭で開放しないと閉じた状態から
             #  さらに閉じようとしてしまう)
-            print("[CYCLE] open_until_width (0回目: 開放、位置6200step固定)...")
-            open_until_width_verbose(hand, 15.0, gravity=False, target_position=6200)
+            print("[CYCLE] open_until_width (0回目: 開放、位置6869step固定)...")
+            open_until_width_verbose(hand, 15.0, gravity=False, target_position=6869)
 
             input("Enterで閉じます: ")
             print("[CYCLE] grasp (1回目: 把持)...")
@@ -235,8 +235,8 @@ def main():
             )
 
             input("Enterで開放します: ")
-            print("[CYCLE] open_until_width (開放、位置6200step固定)...")
-            open_until_width_verbose(hand, 15.0, gravity=False, target_position=6200)
+            print("[CYCLE] open_until_width (開放、位置6869step固定)...")
+            open_until_width_verbose(hand, 15.0, gravity=False, target_position=6869)
 
             input("Enterで閉じます: ")
             print(

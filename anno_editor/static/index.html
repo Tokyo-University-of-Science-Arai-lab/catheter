@@ -9,7 +9,7 @@
   body { margin:0; height:100vh; display:flex; background:var(--bg); color:var(--fg);
          font:13px/1.45 "Noto Sans CJK JP","Yu Gothic UI",sans-serif; overflow:hidden; }
   #side { width:300px; flex:none; background:var(--panel); border-right:1px solid var(--line);
-          display:flex; flex-direction:column; overflow:hidden; }
+          display:flex; flex-direction:column; overflow-y:auto; overflow-x:hidden; }
   #side section { padding:10px 12px; border-bottom:1px solid var(--line); }
   #side h2 { font-size:12px; color:var(--dim); margin:0 0 6px; font-weight:600; }
   select, input[type=text], button { font:inherit; color:var(--fg); background:#1f2023; border:1px solid var(--line);
@@ -20,7 +20,9 @@
   button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
   .row { display:flex; gap:6px; align-items:center; }
   .row > * { flex:1; }
-  #imgList, #annList { overflow:auto; flex:1; min-height:60px; }
+  #imgList { overflow:auto; flex:none; max-height:30vh; }
+  #annList { overflow:auto; flex:1 0 140px; }
+  #side section { flex:none; }
   .item { padding:3px 12px; cursor:pointer; display:flex; justify-content:space-between; gap:8px; white-space:nowrap; }
   .item:hover { background:#34363c; }
   .item.cur { background:#3a4a6b; }
@@ -28,8 +30,16 @@
   .tag { font-size:11px; padding:0 5px; border-radius:3px; background:#444; color:#ddd; }
   .tag.rle { background:#5b4a16; }
   .tag.occ { background:#5b2b2b; }
+  .tag.unr { background:#7a4fb5; color:#fff; }
+  .tag.nolab { background:var(--warn); color:#000; }
+  .tag.dup { background:var(--bad); color:#fff; }
+  .tag.out { background:#555; }
+  .rowno { display:inline-block; min-width:2.2em; text-align:right; margin-right:4px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  #prodSel { font-size:12px; }
   #main { flex:1; position:relative; }
-  canvas { display:block; width:100%; height:100%; }
+  canvas { display:block; width:100%; height:100%; touch-action:none; user-select:none; outline:none; }
+  /* ペン/タッチでタップしたとき Chrome が要素を一瞬半透明で塗る(=画面が暗くなって見える)のを止める */
+  * { -webkit-tap-highlight-color:transparent; }
   #status { position:absolute; left:0; right:0; bottom:0; padding:4px 10px; background:rgba(0,0,0,.6);
             font-size:12px; color:#ccc; display:flex; gap:16px; }
   #status .dirty { color:var(--warn); font-weight:600; }
@@ -56,6 +66,17 @@
     <div class="row"><button class="primary" id="saveBtn">保存 (Ctrl+S)</button></div>
   </section>
   <section>
+    <h2>商品マスタ（紐づけ用）</h2>
+    <select id="masterSel"></select>
+    <h2>選択中の領域の商品 <span style="font-weight:400">（<kbd>P</kbd>で選択欄へ）</span></h2>
+    <select id="prodSel" disabled></select>
+    <label class="chk" style="margin-bottom:4px"><input type="checkbox" id="unrChk" disabled>判定不可（人が見ても読めない。<kbd>X</kbd>）</label>
+    <div class="row" style="flex-wrap:wrap;gap:2px 10px">
+      <label class="chk" style="flex:none"><input type="checkbox" id="autoNext" checked>選んだら次の未設定へ</label>
+      <label class="chk" style="flex:none"><input type="checkbox" id="showLabel" checked>品名を表示</label>
+    </div>
+  </section>
+  <section>
     <div class="row">
       <label class="chk"><input type="checkbox" id="rotChk">画像を180°回転表示</label>
     </div>
@@ -75,14 +96,21 @@
         <tr><td>頂点ドラッグ</td><td>頂点を移動</td></tr>
         <tr><td>辺の□をドラッグ</td><td>頂点を追加</td></tr>
         <tr><td>右クリック(頂点)</td><td>頂点を削除</td></tr>
-        <tr><td>選択中の内側ドラッグ</td><td>領域ごと移動</td></tr>
+        <tr><td><kbd>L</kbd> を押しながら<br>領域をドラッグ</td><td>領域ごと移動</td></tr>
         <tr><td>空白ドラッグ / ホイール</td><td>移動 / 拡大縮小</td></tr>
+        <tr><td>中ボタンを押してドラッグ</td><td>移動（マスクの上でも。ペンのボタンに中クリックを割り当てた場合も）</td></tr>
+        <tr><td><kbd>Space</kbd>+ドラッグ</td><td>移動（マスクの上でも）</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>Space</kbd>+ドラッグ</td><td>拡大縮小（右か上で拡大、左か下で縮小。押した位置が中心）</td></tr>
         <tr><td><kbd>N</kbd></td><td>新規作成（クリックで点、<kbd>Enter</kbd>か始点クリックで確定、<kbd>Esc</kbd>取消、<kbd>BS</kbd>1点戻す）</td></tr>
         <tr><td><kbd>Del</kbd></td><td>選択中の領域を削除</td></tr>
+        <tr><td><kbd>X</kbd></td><td>判定不可の切替（端で切れる・隠れるなどで、人が見ても品目を読めない箱。商品の紐づけは残す）</td></tr>
         <tr><td><kbd>O</kbd></td><td>occluded 切替</td></tr>
+        <tr><td><kbd>P</kbd></td><td>商品の選択欄へ（↑↓で選んで <kbd>Enter</kbd>）</td></tr>
+        <tr><td><kbd>U</kbd></td><td>次の商品未設定の領域へ（画像をまたぐ）</td></tr>
         <tr><td><kbd>Tab</kbd></td><td>次の領域を選択</td></tr>
         <tr><td><kbd>←</kbd><kbd>→</kbd></td><td>前 / 次の画像</td></tr>
         <tr><td><kbd>F</kbd></td><td>全体表示</td></tr>
+        <tr><td><kbd>I</kbd></td><td>ボタンの届き方を表示（ペンが思いどおり動かないときの確認用）</td></tr>
         <tr><td><kbd>H</kbd></td><td>アノテーション表示の切替</td></tr>
         <tr><td><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd></td><td>元に戻す / やり直し</td></tr>
       </table>
@@ -93,13 +121,21 @@
   <canvas id="cv"></canvas>
   <div id="banner"></div>
   <div id="toast"></div>
+  <pre id="inputLog" style="display:none;position:absolute;top:8px;left:8px;margin:0;padding:8px 10px;background:rgba(0,0,0,.8);color:#fff;font-size:13px;pointer-events:none"></pre>
   <div id="status"></div>
 </div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const cv = $("cv"), ctx = cv.getContext("2d");
-const HANDLE = 5, HIT = 8;
+// ===== 見た目の設定（単位は画面上の px。変えたら保存してページを再読み込み） =====
+const HANDLE = 5;              // 頂点の白い丸の半径
+const GRAB_DOT = 2;            // つかんでいる頂点のオレンジの丸の半径
+const GRAB_RING = 22;          // つかんでいる頂点を囲むオレンジの輪の半径（2026-12-20 に 14 → 22）
+const GRAB_RING_W = 2.5;       // その輪の線の太さ
+// ==============================================================================
+let HIT = 8;                   // 当たり判定(px)。ペン/タッチでは広げる(pointerdown/move で切替)
+const setHit = e => { HIT = e.pointerType === "mouse" ? 8 : 12; };
 
 let datasets = [], dsId = null, fileName = null;
 let raw = null, images = [], anns = [];
@@ -110,6 +146,24 @@ let drawing = null;            // 新規作成中の点列 [[x,y],...]
 let drag = null;               // {type:'vertex'|'move'|'pan', ...}
 let mouse = { x: 0, y: 0 };    // 画像座標
 let hideAnn = false;
+// ペン/タッチの接触中は OS がカーソルを隠すので、自前で位置の印を描く(2026-12-18 ユーザー要望)
+let penMark = null;            // {sx, sy} 画面座標。null なら描かない
+let spaceDown = false;         // Space+ドラッグで画面移動(2026-12-20)、Ctrl+Space+ドラッグで拡大縮小(2026-12-18)
+const MIDDLE = 4;              // PointerEvent.buttons の中ボタンのビット
+// 中ボタン(ペンのボタンに中クリックを割り当てた場合を含む)の状態。ドライバによって
+//  ・ペンの入力の buttons に中ボタンのビットが立つ
+//  ・ペンとは別の「マウスの中ボタン」として届く(押しっぱなし or 押してすぐ離す1回のクリック)
+// と届き方が違うので、どの形でも拾えるよう window 全体で見張る(2026-12-18)。
+let middleHeld = false, middleArmedUntil = 0;
+const MIDDLE_ARM_MS = 1000;    // 中クリックが「押してすぐ離す」形で届く場合、その後この時間内のペン接触を画面移動にする
+const middleActive = e => !!(e && (e.buttons & MIDDLE)) || middleHeld || performance.now() < middleArmedUntil;
+// 領域ごとの移動は「L キーを押しながらドラッグ」だけ(触れただけで動く誤操作を防ぐ。2026-12-20 ユーザー要望。
+// 一度は右ボタンにしたが、ペンでは押しにくいため L キーに変更)
+let moveKey = false;
+const RIGHT = 2;               // PointerEvent.buttons の右ボタンのビット
+let pendingDel = null;         // 右クリックした頂点 {a, k, sx, sy}。動かさずに離したときだけ削除する
+let penPointer = null;         // 接触中のペン/タッチの pointerId
+let masters = [], masterName = "", products = [];   // 商品マスタ(紐づけ用)
 
 // ------------------------------------------------------------ util
 function toast(msg, err) {
@@ -137,6 +191,17 @@ function inPoly(x, y, ps) {
 }
 function polyArea(ps) { let s = 0; for (let i = 0, j = ps.length - 1; i < ps.length; j = i++) s += ps[j][0] * ps[i][1] - ps[i][0] * ps[j][1]; return Math.abs(s / 2); }
 function markDirty(v = true) { dirty = v; renderStatus(); }
+// 商品の紐づけ: attributes.product_index(0始まり、-1=マスタ外、無し=未設定)
+function prodIdx(a) { const v = a.attributes?.product_index; return (v === undefined || v === null || v === "") ? null : +v; }
+function prodShort(a) {   // 品名と型番(マスタの行番号は一覧の左端に別に出す)
+  const v = prodIdx(a); if (v === null) return null; if (v < 0) return "マスタ外";
+  const p = products[v]; return p ? `${p.display_name} ${p.book_name}` : `${a.attributes.display_name || ""} ${a.attributes.book_name || "?"}`;
+}
+function dupSet() {  // この画像で同じ品目が2つ以上の領域に付いているもの
+  const c = {}; for (const i of annsOfCur()) { const v = prodIdx(anns[i]); if (v !== null && v >= 0) c[v] = (c[v] || 0) + 1; }
+  return new Set(Object.keys(c).filter(k => c[k] > 1).map(Number));
+}
+function centroid(ps) { let x = 0, y = 0; ps.forEach(p => { x += p[0]; y += p[1]; }); return [x / ps.length, y / ps.length]; }
 
 // ------------------------------------------------------------ undo
 function snapshot() { undoStack.push(JSON.stringify(anns)); if (undoStack.length > 200) undoStack.shift(); redoStack = []; }
@@ -151,11 +216,14 @@ async function loadDatasets() {
   let prev = null; try { prev = JSON.parse(localStorage.getItem("annoEditor.last") || "null"); } catch (e) {}
   const d = datasets.find(d => d.id === prev?.ds) || datasets[0];
   if (!d) { toast("annotations/ を持つデータセットが見つかりません", true); return; }
-  $("dsSel").value = d.id; fillFiles(d, prev?.file); await loadFile();
+  $("dsSel").value = d.id;
+  // 下書き(_auto.json)を開いていても、保存済みのファイルがあればそちらを開き直す(保存した内容が消えて見えるのを防ぐ。2026-12-20)
+  const done = prev?.file?.endsWith("_auto.json") && d.files.includes("instances_default.json");
+  fillFiles(d, done ? "instances_default.json" : prev?.file); await loadFile();
 }
 function fillFiles(d, want) {
   $("fileSel").innerHTML = d.files.map(f => `<option>${f}</option>`).join("");
-  const pick = d.files.includes(want) ? want : (d.files.find(f => f.endsWith("_auto.json")) || d.files[0]);
+  const pick = d.files.includes(want) ? want : d.files.includes("instances_default.json") ? "instances_default.json" : (d.files.find(f => f.endsWith("_auto.json")) || d.files[0]);
   $("fileSel").value = pick;
 }
 function confirmDiscard() { return !dirty || confirm("保存していない変更があります。破棄しますか？"); }
@@ -164,7 +232,8 @@ async function loadFile() {
   dsId = $("dsSel").value; fileName = $("fileSel").value;
   try { localStorage.setItem("annoEditor.last", JSON.stringify({ ds: dsId, file: fileName })); } catch (e) {}
   const j = await api(`/api/load?ds=${encodeURIComponent(dsId)}&file=${encodeURIComponent(fileName)}`);
-  raw = j.raw; images = j.images; anns = j.annotations;
+  raw = j.raw; images = j.images; anns = j.annotations; masters = j.masters || [];
+  await chooseMaster();
   undoStack = []; redoStack = []; sel = -1; drawing = null; markDirty(false);
   $("saveName").value = fileName.endsWith("_auto.json") ? "instances_default.json" : fileName;
   const missing = images.filter(im => !im.found).length;
@@ -189,22 +258,91 @@ async function showImage(i) {
   fit(); refresh();
 }
 
+// ------------------------------------------------------------ 商品マスタ
+async function chooseMaster(want) {
+  const saved = raw?.info?.master_file;
+  // 既定: 明示指定 → 保存時のマスタ → 撮影時の写し(master_snapshot.json) → 紐づけしない
+  const pick = want !== undefined ? want
+    : [saved, "master_snapshot.json"].find(m => m && masters.includes(m)) || "";
+  $("masterSel").innerHTML = '<option value="">（紐づけしない）</option>' + masters.map(m => `<option>${m}</option>`).join("");
+  if (saved && !masters.includes(saved)) toast(`保存時のマスタ ${saved} が見つかりません`, true);
+  masterName = pick; $("masterSel").value = pick; products = [];
+  if (pick) {
+    try { products = await api(`/api/master?ds=${encodeURIComponent(dsId)}&name=${encodeURIComponent(pick)}`); }
+    catch (e) { toast("マスタを読めません: " + e.message, true); }
+  }
+  fillProducts();
+}
+function fillProducts() {
+  const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  $("prodSel").innerHTML = '<option value="">（未設定）</option><option value="-1">マスタ外の箱</option>' +
+    products.map(p => `<option value="${p.index}">${p.index + 1}. ${esc(p.display_name)} | ${esc(p.book_name)}` +
+      `${p.spec_2 ? " | " + esc(p.spec_2) : ""}${p.expiration ? " | " + esc(p.expiration) : ""}</option>`).join("");
+  syncProdSel();
+}
+function syncProdSel() {
+  const ok = sel >= 0 && !!masterName; $("prodSel").disabled = !ok;
+  $("unrChk").disabled = sel < 0; $("unrChk").checked = sel >= 0 && !!anns[sel].attributes?.unreadable;
+  $("prodSel").value = ok ? String(prodIdx(anns[sel]) ?? "") : "";
+}
+function setProduct(val) {
+  if (sel < 0) return; snapshot(); const a = anns[sel];
+  const at = { ...(a.attributes || {}) };
+  delete at.product_index; delete at.book_name; delete at.display_name; delete at.expiration;
+  if (val !== "") {
+    const v = +val; at.product_index = v;
+    if (v >= 0) { const p = products[v]; at.book_name = p.book_name; at.display_name = p.display_name; at.expiration = p.expiration; }
+  }
+  a.attributes = at;
+  raw.info = { ...(raw.info || {}), master_file: masterName };
+  markDirty();
+  if (val !== "" && $("autoNext").checked) nextUnlabeled(false); else refresh();
+}
+// 画面の左から右の順(重心の x 座標)に並べた領域の番号。紐づけで次の領域へ進む順番に使う(2026-12-18 ユーザー要望)
+function leftToRight(list) {
+  const cx = i => { const ps = pts(anns[i]); return ps.length ? centroid(ps)[0] : 0; };
+  return [...list].sort((a, b) => cx(a) - cx(b));
+}
+function nextUnlabeled(crossImages) {   // 今の画像で右隣から順に未設定を探す → (crossImagesなら)後ろの画像の左端から
+  const l = leftToRight(annsOfCur()), start = l.indexOf(sel);
+  for (let k = 1; k <= l.length; k++) { const i = l[(start + k) % l.length]; if (prodIdx(anns[i]) === null) { sel = i; refresh(); return; } }
+  if (crossImages) {
+    for (let d = 1; d < images.length; d++) {
+      const j = (imgIdx + d) % images.length, id = images[j].id;
+      const i = leftToRight(anns.map((a, k) => k).filter(k => anns[k].image_id === id)).find(k => prodIdx(anns[k]) === null);
+      if (i !== undefined) { showImage(j).then(() => { sel = i; refresh(); }); return; }
+    }
+    toast("商品が未設定の領域はありません");
+  }
+  sel = -1; refresh();
+}
+
 // ------------------------------------------------------------ save
 async function saveFile() {
   const name = $("saveName").value.trim();
   if (!/^[^/\\.][^/\\]*\.json$/.test(name)) { toast("保存先は annotations/ 内の .json ファイル名にしてください", true); return; }
+  const ds = datasets.find(d => d.id === dsId);
+  if (name !== fileName && ds?.files.includes(name) &&
+      !confirm(`今開いているのは ${fileName} です。\n保存済みの ${name} を、この内容で置き換えますか？\n（前の内容は backup/ に残ります）`)) return;
+  if (masterName && anns.some(a => prodIdx(a) !== null)) raw.info = { ...(raw.info || {}), master_file: masterName };
   try {
     const r = await api("/api/save", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ds: dsId, file: name, raw, annotations: anns }) });
     markDirty(false);
     toast(`保存しました: ${r.saved}（${r.count}件）` + (r.backup ? `\n旧ファイルは ${r.backup} に退避` : ""));
-    const d = datasets.find(d => d.id === dsId);
-    if (d && !d.files.includes(name)) { d.files.push(name); d.files.sort(); const cur = $("fileSel").value; fillFiles(d, cur); }
+    // 保存したファイルを開いている扱いにする。再読み込みしても続きから編集できる(2026-12-20)
+    if (ds && !ds.files.includes(name)) { ds.files.push(name); ds.files.sort(); }
+    fileName = name; if (ds) fillFiles(ds, name);
+    try { localStorage.setItem("annoEditor.last", JSON.stringify({ ds: dsId, file: name })); } catch (e) {}
   } catch (e) { toast("保存に失敗: " + e.message, true); }
 }
 
 // ------------------------------------------------------------ view
-function resize() { const r = cv.parentElement.getBoundingClientRect(); cv.width = r.width * devicePixelRatio; cv.height = r.height * devicePixelRatio; draw(); }
+function resize() {
+  const r = cv.parentElement.getBoundingClientRect(); cv.width = r.width * devicePixelRatio; cv.height = r.height * devicePixelRatio;
+  if (!(view.s > 0)) fit();   // 画面の大きさが決まる前に全体表示した場合(拡大率が負や0)は合わせ直す
+  draw();
+}
 function fit() {
   const im = curImg(); if (!im) return;
   const W = cv.width / devicePixelRatio, H = cv.height / devicePixelRatio - 24;
@@ -213,7 +351,20 @@ function fit() {
 }
 function colorOf(i) { return `hsl(${(i * 67) % 360} 85% 58%)`; }
 
-function draw() {
+function draw() { drawScene(); drawPenMark(); }
+function drawPenMark() {
+  if (!penMark) return;
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  const { sx, sy } = penMark, r = 11;
+  // 十字: 黒の縁取り + 白線で、明るい箱・暗い背景どちらの上でも見えるようにする
+  for (const [w, c] of [[4, "rgba(0,0,0,.85)"], [1.6, "#fff"]]) {
+    ctx.beginPath();
+    ctx.moveTo(sx - r, sy); ctx.lineTo(sx - 3, sy); ctx.moveTo(sx + 3, sy); ctx.lineTo(sx + r, sy);
+    ctx.moveTo(sx, sy - r); ctx.lineTo(sx, sy - 3); ctx.moveTo(sx, sy + 3); ctx.lineTo(sx, sy + r);
+    ctx.lineWidth = w; ctx.strokeStyle = c; ctx.stroke();
+  }
+}
+function drawScene() {
   ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   ctx.fillStyle = "#111"; ctx.fillRect(0, 0, cv.width, cv.height);
   const im = curImg(); if (!im) return;
@@ -233,8 +384,23 @@ function draw() {
     ctx.beginPath(); ps.forEach(([x, y], k) => { const [sx, sy] = imgToScreen(x, y); k ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); }); ctx.closePath();
     ctx.globalAlpha = isSel ? Math.min(alpha + 0.15, 1) : alpha; ctx.fillStyle = c; ctx.fill(); ctx.globalAlpha = 1;
     ctx.lineWidth = isSel ? 2.5 : 1.5; ctx.strokeStyle = isSel ? "#fff" : c;
-    if (a.attributes?.occluded) ctx.setLineDash([6, 4]);
+    if (a.attributes?.unreadable) ctx.setLineDash([3, 3]); else if (a.attributes?.occluded) ctx.setLineDash([6, 4]);
     ctx.stroke(); ctx.setLineDash([]);
+  }
+  if ($("showLabel").checked && masterName) {
+    const dups = dupSet();
+    ctx.font = "600 12px 'Noto Sans CJK JP',sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    for (const i of list) {
+      const a = anns[i], ps = pts(a); if (ps.length < 3) continue;
+      const [sx, sy] = imgToScreen(...centroid(ps)), v = prodIdx(a);
+      const t = v === null ? "未設定" : v < 0 ? "マスタ外" : `${v + 1} ${products[v]?.display_name ?? a.attributes.display_name ?? ""}`;
+      const lines = a.attributes?.unreadable ? [t, "判定不可"] : [t];   // 判定不可は2行目に出す
+      const w = Math.max(...lines.map(x => ctx.measureText(x).width)) + 8, h = lines.length * 16 + 2;
+      ctx.fillStyle = v === null ? "rgba(229,165,10,.9)" : dups.has(v) ? "rgba(229,83,75,.92)" : a.attributes?.unreadable ? "rgba(122,79,181,.92)" : "rgba(0,0,0,.72)";
+      ctx.fillRect(sx - w / 2, sy - h / 2, w, h);
+      ctx.fillStyle = v === null ? "#000" : "#fff"; lines.forEach((x, k) => ctx.fillText(x, sx, sy + (k - (lines.length - 1) / 2) * 16));
+    }
+    ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
   if (sel >= 0 && !hideAnn) {
     const ps = pts(anns[sel]);
@@ -242,10 +408,11 @@ function draw() {
       const [x2, y2] = ps[(k + 1) % ps.length], [sx, sy] = imgToScreen((x + x2) / 2, (y + y2) / 2);
       ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.strokeRect(sx - 3, sy - 3, 6, 6);
     });
-    ps.forEach(([x, y]) => {                // 頂点(●)
-      const [sx, sy] = imgToScreen(x, y);
-      ctx.beginPath(); ctx.arc(sx, sy, HANDLE, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+    ps.forEach(([x, y], k) => {             // 頂点(●)。ドラッグ中の頂点はオレンジの輪で強調
+      const [sx, sy] = imgToScreen(x, y), active = drag && drag.type === "vertex" && drag.k === k;
+      ctx.beginPath(); ctx.arc(sx, sy, active ? GRAB_DOT : HANDLE, 0, Math.PI * 2); ctx.fillStyle = active ? "#ff9800" : "#fff"; ctx.fill();
       ctx.strokeStyle = "#000"; ctx.lineWidth = 1; ctx.stroke();
+      if (active) { ctx.beginPath(); ctx.arc(sx, sy, GRAB_RING, 0, Math.PI * 2); ctx.strokeStyle = "#ff9800"; ctx.lineWidth = GRAB_RING_W; ctx.stroke(); }
     });
   }
   if (drawing) {
@@ -260,13 +427,18 @@ function draw() {
 // ------------------------------------------------------------ side lists / status
 function renderLists() {
   $("imgList").innerHTML = images.map((im, i) => {
-    const n = anns.filter(a => a.image_id === im.id).length;
-    return `<div class="item ${i === imgIdx ? "cur" : ""}" data-i="${i}"><span>${im.file_name}${im.found ? "" : " ⚠"}</span><span class="n">${n}</span></div>`;
+    const own = anns.filter(a => a.image_id === im.id), n = own.length, un = masterName ? own.filter(a => prodIdx(a) === null).length : 0;
+    return `<div class="item ${i === imgIdx ? "cur" : ""}" data-i="${i}"><span>${im.file_name}${im.found ? "" : " ⚠"}</span>` +
+      `<span class="n">${un ? `<span class="tag nolab">未設定${un}</span> ` : ""}${n}</span></div>`;
   }).join("");
-  $("annList").innerHTML = annsOfCur().map((i, k) => {
-    const a = anns[i], ps = pts(a);
-    const tags = (a._rle && !a._edited ? '<span class="tag rle">RLE</span> ' : "") + (a.attributes?.occluded ? '<span class="tag occ">occ</span> ' : "") + (a._edited ? '<span class="tag">編集</span>' : "");
-    return `<div class="item ${i === sel ? "cur" : ""}" data-a="${i}"><span><span style="color:${colorOf(i)}">■</span> #${k + 1}　${ps.length}点 ${tags}</span><span class="n">${Math.round(polyArea(ps))}</span></div>`;
+  const dups = dupSet(), esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  // 一覧の並びと番号(#1〜)は画面の左から右の順(2026-12-18)。保存ファイル内の順番は変えない
+  $("annList").innerHTML = leftToRight(annsOfCur()).map((i, k) => {
+    const a = anns[i], ps = pts(a), v = prodIdx(a);
+    const tags = (a._rle && !a._edited ? '<span class="tag rle">RLE</span> ' : "") + (a.attributes?.unreadable ? '<span class="tag unr">判定不可</span> ' : "") + (a.attributes?.occluded ? '<span class="tag occ">occ</span> ' : "") + (a._edited ? '<span class="tag">編集</span> ' : "")
+      + (v !== null && dups.has(v) ? '<span class="tag dup">重複</span>' : "");
+    const lab = !masterName && v === null ? "" : v === null ? '<span class="tag nolab">未設定</span>' : v < 0 ? '<span class="tag out">マスタ外</span>' : esc(prodShort(a));
+    return `<div class="item ${i === sel ? "cur" : ""}" data-a="${i}" title="${ps.length}点 / 面積${Math.round(polyArea(ps))}"><span><span class="rowno">${v !== null && v >= 0 ? v + 1 : ""}</span><span style="color:${colorOf(i)}">■</span> #${k + 1} ${lab} ${tags}</span></div>`;
   }).join("");
   $("imgList").querySelector(".cur")?.scrollIntoView({ block: "nearest" });
   $("annList").querySelector(".cur")?.scrollIntoView({ block: "nearest" });
@@ -279,9 +451,11 @@ function renderStatus() {
     `x ${mouse.x.toFixed(0)}, y ${mouse.y.toFixed(0)}`,
     `${Math.round(view.s * 100)}%`,
     drawing ? "新規作成中: クリックで点を追加 / Enter で確定 / Esc で取消" : "",
+    anns.some(a => a.attributes?.unreadable) ? `判定不可 ${anns.filter(a => a.attributes?.unreadable).length}件（全画像）` : "",
+    masterName ? `商品未設定 ${anns.filter(a => prodIdx(a) === null).length}件（全画像）` : "",
   ].join("　");
 }
-function refresh() { renderLists(); renderStatus(); draw(); }
+function refresh() { renderLists(); renderStatus(); syncProdSel(); draw(); }
 
 // ------------------------------------------------------------ hit test
 function hitVertex(sx, sy) {
@@ -306,37 +480,99 @@ function hitAnn(ix, iy) {  // 重なっていれば面積の小さい方を優�
 // ------------------------------------------------------------ mouse
 function evPos(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 cv.addEventListener("contextmenu", e => e.preventDefault());
-cv.addEventListener("mousedown", e => {
+// 2026-12-18: ペンタブレットで操作できなかったため mouse* から pointer* に変更
+// (ペンはブラウザがタッチ風に扱い、スクロール操作と解釈して mousedown が来ないことがある)
+function startPan(sx, sy, pid) { drag = { type: "pan", sx, sy, vx: view.x, vy: view.y, pid }; }
+// (ix, iy) にある領域(選択中のものを優先)ごとの移動を始める。領域が無い・別の操作中なら何もしない
+function startMove(ix, iy, pid) {
+  if (drag || drawing || spaceDown || hideAnn) return false;
+  const h = sel >= 0 && inPoly(ix, iy, pts(anns[sel])) ? sel : hitAnn(ix, iy);
+  if (h < 0) return false;
+  if (h !== sel) { sel = h; refresh(); }
+  snapshot(); drag = { type: "move", ix, iy, orig: pts(anns[sel]), moved: false, pid };
+  return true;
+}
+function finishPendingDel() {                  // 右クリックだけで離した: 頂点を削除
+  const d = pendingDel; pendingDel = null;
+  if (!d || d.a !== sel || drawing) return;
+  const ps = pts(anns[sel]);
+  if (ps.length <= 3) { toast("3点未満にはできません。領域ごと消すには Del", true); return; }
+  snapshot(); ps.splice(d.k, 1); setPts(anns[sel], ps); markDirty(); refresh();
+}
+// 画面移動への切り替え。頂点を掴んでいるときは切り替えない(ユーザー指定)。領域ごと移動しかけていたら元に戻す
+function switchToPan(sx, sy, pid) {
+  if (drag && (drag.type === "vertex" || drag.type === "pan" || drag.type === "zoom")) return;
+  if (drag && drag.type === "move" && undoStack.length) { anns = JSON.parse(undoStack.pop()); fixSel(); renderLists(); }
+  startPan(sx, sy, pid);
+}
+cv.addEventListener("pointerdown", e => {
+  if (!e.isPrimary) return;
+  e.preventDefault(); setHit(e);
+  // 左の選択欄にフォーカスが残っていると Space などのキーが選択欄に取られるので、画像に触れたら外す(2026-12-20)
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   const [sx, sy] = evPos(e), [ix, iy] = screenToImg(sx, sy);
-  if (e.button === 1) { drag = { type: "pan", sx, sy, vx: view.x, vy: view.y }; return; }
+  if (e.pointerType === "mouse" && e.button === 1 && penPointer !== null) {
+    // ペンで触れている最中に、ドライバが中ボタンを「マウス」として送ってきた場合: ペンの操作を移動に切り替える
+    switchToPan(sx, sy, penPointer); return;
+  }
+  if (e.pointerType === "mouse" && penPointer !== null) {
+    return;   // ペンで触れている最中に、ドライバがボタンを「マウス」として送ってきた場合は無視
+  }
+  if (e.pointerType !== "mouse") { penPointer = e.pointerId; penMark = { sx, sy }; }
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  // 中ボタン: マスクの上でも画面移動
+  // マウスは中ボタンそのものだけ。ペン/タッチは中ボタンの押下中・直後(ドライバ経由の中クリック)も含める
+  if (e.button === 1 || (e.buttons & MIDDLE) || (e.pointerType !== "mouse" && middleActive(e))) {
+    middleArmedUntil = 0; startPan(sx, sy, e.pointerId); return;
+  }
+  if (spaceDown && e.button === 0) {          // Space: 画面移動 / Ctrl+Space: 拡大縮小。マスクの上でも、新規作成中でも効く
+    if (e.ctrlKey || e.metaKey) drag = { type: "zoom", sx, sy, s0: view.s, vx: view.x, vy: view.y, pid: e.pointerId };
+    else startPan(sx, sy, e.pointerId);
+    updateCursor(sx, sy); return;
+  }
   if (drawing) {
     if (e.button !== 0) return;
     if (drawing.length >= 3) { const [fx, fy] = imgToScreen(...drawing[0]); if (Math.hypot(fx - sx, fy - sy) <= HIT) { finishDrawing(); return; } }
     drawing.push([ix, iy]); draw(); return;
   }
-  if (e.button === 2) {                       // 右クリックで頂点削除
+  if (e.button === 2) {                       // 右クリック(頂点): 動かさず離したら削除
     const k = hitVertex(sx, sy);
-    if (k >= 0) { const ps = pts(anns[sel]); if (ps.length <= 3) { toast("3点未満にはできません。領域ごと消すには Del", true); return; }
-      snapshot(); ps.splice(k, 1); setPts(anns[sel], ps); markDirty(); refresh(); }
+    pendingDel = k >= 0 ? { a: sel, k, sx, sy } : null;
     return;
   }
   if (e.button !== 0) return;
+  if (moveKey) { startMove(ix, iy, e.pointerId); return; }
   let k = hitVertex(sx, sy);
-  if (k >= 0) { snapshot(); drag = { type: "vertex", k }; return; }
+  if (k >= 0) { snapshot(); drag = { type: "vertex", k, pid: e.pointerId }; return; }
   k = hitMid(sx, sy);
-  if (k >= 0) { snapshot(); const ps = pts(anns[sel]); ps.splice(k + 1, 0, [ix, iy]); setPts(anns[sel], ps); drag = { type: "vertex", k: k + 1 }; markDirty(); refresh(); return; }
+  if (k >= 0) { snapshot(); const ps = pts(anns[sel]); ps.splice(k + 1, 0, [ix, iy]); setPts(anns[sel], ps); drag = { type: "vertex", k: k + 1, pid: e.pointerId }; markDirty(); refresh(); return; }
   const h = hitAnn(ix, iy);
   if (h >= 0) {
-    if (h === sel) { snapshot(); drag = { type: "move", ix, iy, orig: pts(anns[sel]), moved: false }; }
-    else { sel = h; refresh(); }
+    if (h !== sel) { sel = h; refresh(); }     // 選択するだけ。動かすには右ボタンを押しながら
     return;
   }
   sel = -1; refresh();
-  drag = { type: "pan", sx, sy, vx: view.x, vy: view.y };
+  startPan(sx, sy, e.pointerId);
 });
-window.addEventListener("mousemove", e => {
+window.addEventListener("pointermove", e => {
+  if (!e.isPrimary) return;
+  setHit(e);
   const [sx, sy] = evPos(e); [mouse.x, mouse.y] = screenToImg(sx, sy);
-  if (!drag) { if (drawing) draw(); renderStatus(); updateCursor(sx, sy); return; }
+  const pen = e.pointerType !== "mouse" && e.buttons > 0;
+  penMark = pen ? { sx, sy } : null;
+  if (drag && drag.pid !== undefined && drag.pid !== e.pointerId) return;   // 別の入力(ペン操作中のマウス等)は無視
+  if (pen && middleActive(e)) switchToPan(sx, sy, e.pointerId);           // ペン先で触れてから中ボタン
+  if (pendingDel && Math.hypot(sx - pendingDel.sx, sy - pendingDel.sy) > HIT) pendingDel = null;
+  const touching = e.pointerType === "mouse" ? !!(e.buttons & 1) : e.buttons > 0;
+  if (drag && drag.type === "move" && !moveKey) { endDrag(); return; }     // L を離したら、触れたままでも止める
+  if (!drag && touching && moveKey && e.buttons !== RIGHT) startMove(mouse.x, mouse.y, e.pointerId);   // 触れてから L を押した
+  if (!drag) { if (drawing || pen) draw(); renderStatus(); updateCursor(sx, sy); return; }
+  if (drag.type === "zoom") {
+    const f = Math.exp(((sx - drag.sx) - (sy - drag.sy)) * 0.006);
+    const ns = Math.max(0.05, Math.min(40, drag.s0 * f));
+    view.x = drag.sx - (drag.sx - drag.vx) * ns / drag.s0; view.y = drag.sy - (drag.sy - drag.vy) * ns / drag.s0; view.s = ns;
+    draw(); renderStatus(); return;
+  }
   if (drag.type === "pan") { view.x = drag.vx + sx - drag.sx; view.y = drag.vy + sy - drag.sy; draw(); return; }
   const im = curImg(), clamp = (v, m) => Math.max(0, Math.min(m, v));
   if (drag.type === "vertex") {
@@ -346,14 +582,45 @@ window.addEventListener("mousemove", e => {
     setPts(anns[sel], drag.orig.map(([x, y]) => [x + dx, y + dy])); markDirty(); draw();
   }
 });
-window.addEventListener("mouseup", () => {
+function endDrag() {
+  const had = !!(penMark || drag);
+  penMark = null;
   if (drag && drag.type === "move" && !drag.moved) undoStack.pop();  // クリックだけなら履歴に残さない
-  if (drag && drag.type !== "pan") renderLists();
+  if (drag && drag.type !== "pan" && drag.type !== "zoom") renderLists();
   drag = null;
-});
+  if (had) draw();   // 十字の印とドラッグ中の頂点の強調を消す
+}
+function onPointerEnd(e) {
+  if (!e.isPrimary) return;
+  if (e.pointerId === penPointer) penPointer = null;
+  if (drag && drag.pid !== undefined && drag.pid !== e.pointerId) return;   // ペン操作中にマウスの中ボタンが離れた等
+  endDrag();
+  if (e.type === "pointerup") finishPendingDel(); else pendingDel = null;
+}
+window.addEventListener("pointerup", onPointerEnd);
+window.addEventListener("pointercancel", onPointerEnd);
+// 入力の確認表示(I キー)。ドライバがどのボタンをどう送ってきたかを、変化があったときだけ並べる
+let logOn = false, logLines = [], logLast = "";
+function showLog() { $("inputLog").style.display = logOn ? "block" : "none"; $("inputLog").textContent = "ボタンの届き方（I で閉じる）\n" + logLines.join("\n"); }
+["pointerdown", "pointermove", "pointerup", "pointercancel"].forEach(t => window.addEventListener(t, e => {
+  if (!logOn) return;
+  const b = [[1, "左"], [2, "右"], [4, "中"]].filter(([v]) => e.buttons & v).map(v => v[1]).join("+") || "なし";
+  const st = `${e.pointerType} ${b}`;
+  if (t === "pointermove" && st === logLast) return;
+  logLast = st; logLines.push(`${t.slice(7).padEnd(6)} ${e.pointerType.padEnd(5)} 押下中: ${b}`); logLines = logLines.slice(-14); showLog();
+}, { capture: true }));
+// 中ボタンの見張り(ペンのボタン経由でマウスの中クリックとして届く場合も含む)
+const onMiddle = e => {
+  if (e.button !== 1) return;
+  const down = e.type === "pointerdown" || e.type === "mousedown";
+  if (down) middleHeld = true; else middleHeld = false;
+  middleArmedUntil = performance.now() + MIDDLE_ARM_MS;
+  if (down || e.type === "auxclick") e.preventDefault();   // 中クリックの自動スクロール等を止める
+};
+["pointerdown", "pointerup", "mousedown", "mouseup", "auxclick"].forEach(t => window.addEventListener(t, onMiddle, { capture: true }));
 function updateCursor(sx, sy) {
-  cv.style.cursor = drawing ? "crosshair" : hitVertex(sx, sy) >= 0 || hitMid(sx, sy) >= 0 ? "pointer"
-    : (sel >= 0 && hitAnn(...screenToImg(sx, sy)) === sel) ? "move" : "default";
+  cv.style.cursor = spaceDown ? (ctrlHeld ? "zoom-in" : drag && drag.type === "pan" ? "grabbing" : "grab") : drawing ? "crosshair" : hitVertex(sx, sy) >= 0 || hitMid(sx, sy) >= 0 ? "pointer"
+    : (drag?.type === "move" || (moveKey && hitAnn(...screenToImg(sx, sy)) >= 0)) ? "move" : "default";
 }
 cv.addEventListener("wheel", e => {
   e.preventDefault();
@@ -372,15 +639,35 @@ function finishDrawing() {
   sel = anns.length - 1; drawing = null; markDirty(); refresh();
 }
 function deleteSel() { if (sel < 0) return; snapshot(); anns.splice(sel, 1); sel = -1; markDirty(); refresh(); }
+// 判定不可: 人が見ても品目を読めない箱の印(attributes.unreadable)。紐づけた商品は残す。
+// evaluate_annotation_match.py は、この箱の見逃し・正答を数えず、別の商品を割り当てたときだけ誤りにする(2026-12-20)
+function toggleUnreadable() {
+  if (sel < 0) { toast("領域を選択してから X"); return; }
+  snapshot(); const a = anns[sel], at = { ...(a.attributes || {}) };
+  if (at.unreadable) delete at.unreadable; else at.unreadable = true;
+  a.attributes = at; markDirty(); refresh();
+}
 function toggleOcc() {
   if (sel < 0) return; snapshot(); const a = anns[sel];
   a.attributes = { ...(a.attributes || {}), occluded: !a.attributes?.occluded }; markDirty(); refresh();
 }
 
 // ------------------------------------------------------------ keys
+let ctrlHeld = false;
+const typing = e => (e.target.tagName === "INPUT" && e.target.type === "text") || e.target.tagName === "SELECT";
 window.addEventListener("keydown", e => {
+  ctrlHeld = e.ctrlKey || e.metaKey;
+  if (spaceDown && e.code !== "Space") updateCursor(...imgToScreen(mouse.x, mouse.y));   // Space を先に押して Ctrl を足した
+  if (e.code === "Space" && !typing(e)) {
+    e.preventDefault();                 // ページのスクロールやボタンの押下を防ぐ
+    spaceDown = true; updateCursor(...imgToScreen(mouse.x, mouse.y));
+    return;
+  }
   if (e.target.tagName === "INPUT" && e.target.type === "text") { if (e.key === "Enter") e.target.blur(); return; }
   if (e.target.tagName === "SELECT") return;
+  if (e.code === "KeyL" && !e.ctrlKey && !e.metaKey && !e.altKey) {       // L: 押している間だけ領域ごと移動(日本語入力中でも効くよう code で見る)
+    e.preventDefault(); if (!moveKey) { moveKey = true; updateCursor(...imgToScreen(mouse.x, mouse.y)); } return;
+  }
   const k = e.key, ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && k.toLowerCase() === "s") { e.preventDefault(); saveFile(); return; }
   if (ctrl && k.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
@@ -394,11 +681,15 @@ window.addEventListener("keydown", e => {
   if (k === "n" || k === "N") { sel = -1; drawing = []; refresh(); }
   else if (k === "Delete" || k === "Backspace") { e.preventDefault(); deleteSel(); }
   else if (k === "o" || k === "O") toggleOcc();
+  else if (k === "x" || k === "X") toggleUnreadable();
+  else if (k === "p" || k === "P") { if (sel >= 0 && masterName) { e.preventDefault(); $("prodSel").focus(); } else toast("領域を選択してから P"); }
+  else if (k === "u" || k === "U") nextUnlabeled(true);
   else if (k === "ArrowRight" || k === "d") showImage(imgIdx + 1);
   else if (k === "ArrowLeft" || k === "a") showImage(imgIdx - 1);
-  else if (k === "Tab") { e.preventDefault(); const l = annsOfCur(); if (l.length) { const p = l.indexOf(sel); sel = l[(p + (e.shiftKey ? -1 : 1) + l.length) % l.length]; refresh(); } }
+  else if (k === "Tab") { e.preventDefault(); const l = leftToRight(annsOfCur()); if (l.length) { const p = l.indexOf(sel); sel = l[(p + (e.shiftKey ? -1 : 1) + l.length) % l.length]; refresh(); } }
   else if (k === "Escape") { sel = -1; refresh(); }
   else if (k === "f" || k === "F") { fit(); draw(); renderStatus(); }
+  else if (k === "i" || k === "I") { logOn = !logOn; logLines = []; logLast = ""; showLog(); }
   else if (k === "h" || k === "H") { hideAnn = !hideAnn; draw(); }
 });
 
@@ -414,9 +705,35 @@ $("fileSel").addEventListener("change", async e => {
   await loadFile();
 });
 $("saveBtn").addEventListener("click", saveFile);
+// 選び終わったら選択欄からフォーカスを外す(残ると Space やショートカットキーが選択欄に取られる。2026-12-20)
+["dsSel", "fileSel", "masterSel"].forEach(id => $(id).addEventListener("change", e => e.target.blur()));
+// キーボード(↑↓や番号の先頭入力)で動かしている間は仮選択にとどめ、Enter で確定する。マウスで選んだら即確定。
+let prodKbd = false;
+$("prodSel").addEventListener("mousedown", () => { prodKbd = false; });
+$("prodSel").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); prodKbd = false; setProduct(e.target.value); e.target.blur(); }
+  else if (e.key === "Escape") { prodKbd = false; syncProdSel(); e.target.blur(); }
+  else prodKbd = true;
+});
+$("prodSel").addEventListener("change", e => { if (prodKbd) return; setProduct(e.target.value); e.target.blur(); });
+$("masterSel").addEventListener("change", async e => {
+  const used = anns.some(a => prodIdx(a) !== null && prodIdx(a) >= 0);
+  if (used && !confirm("紐づけ済みの品目番号は元のマスタの行番号です。マスタを切り替えると対応がずれる可能性があります。切り替えますか？")) { e.target.value = masterName; return; }
+  await chooseMaster(e.target.value); refresh();
+});
+$("showLabel").addEventListener("change", draw);
+$("unrChk").addEventListener("change", e => { toggleUnreadable(); e.target.blur(); });
 $("rotChk").addEventListener("change", draw);
 $("alpha").addEventListener("input", draw);
 window.addEventListener("resize", resize);
+new ResizeObserver(resize).observe($("main"));
+window.addEventListener("keyup", e => {
+  ctrlHeld = e.ctrlKey || e.metaKey;
+  if (e.code === "Space") spaceDown = false;
+  if (e.code === "KeyL") { moveKey = false; if (drag && drag.type === "move") endDrag(); }
+  updateCursor(...imgToScreen(mouse.x, mouse.y));
+});
+window.addEventListener("blur", () => { spaceDown = false; ctrlHeld = false; middleHeld = false; middleArmedUntil = 0; moveKey = false; pendingDel = null; });
 window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 
 resize();

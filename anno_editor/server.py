@@ -18,6 +18,15 @@ CVATの代わりに、PC内のアノテーション(COCO 1.0互換のinstances_d
   保存時に元のRLEのまま書き戻す(編集したものだけポリゴンになる。ユーザー判断(b))。
 ・保存時、保存先が既にあれば annotations/backup/<名前>.<日時>.json に退避してから書く。
   bbox/area はポリゴンから再計算する。score/attributes等の他のキーは保持する。
+・2026-12-17 追加: 領域ごとに商品マスタの行(品目)を紐づけられるようにした
+  (ユーザー要望: 正解マスクと品目を紐づけ、認識が指定品目を選べたか・選ばなかった品目の
+  割り当ても合っているかを目視なしで判定したい。判定は evaluate_annotation_match.py)。
+  紐づけは COCO の attributes に入れる(CVATの属性と同じくスカラー値のみ):
+      product_index  … マスタの行番号(0始まり)。-1 = マスタ外の箱。キーが無い = 未設定
+      book_name / display_name / expiration … 人が読むための写し(判定は product_index と book_name)
+  使ったマスタは info.master_file に記録する。
+・captures/recognition_shots/<撮影セッション>/ も開ける(画像は images/、無ければ
+  shot_XXX/after_init_rgb.png)。マスタは撮影時の写し master_snapshot.json を既定にする。
 
 実行(リポジトリルートから):
     python anno_editor/server.py            # http://127.0.0.1:8780 をブラウザで開く
@@ -42,7 +51,9 @@ import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-DATASET_PARENTS = ("reco", "anno-catheter")
+DATASET_PARENTS = ("reco", "anno-catheter", "captures/recognition_shots")
+MASTER_DIR = REPO_ROOT / "master_json"
+SNAPSHOT_MASTER = "master_snapshot.json"   # recognition_shots の撮影時マスタの写し
 IMAGE_EXTS = (".png", ".jpg", ".jpeg")
 
 # ポリゴン簡略化は auto_annotate.py と同じもの(8〜12点)を使う
@@ -70,8 +81,9 @@ def list_datasets() -> list[dict]:
 
 def dataset_dir(ds_id: str) -> Path:
     """ds_id(例: reco/0911)を検証してパスにする。一覧に無いものは拒否する。"""
-    parent, _, name = ds_id.partition("/")
-    if parent not in DATASET_PARENTS or not name or "/" in name or name in (".", ".."):
+    parent = next((p for p in DATASET_PARENTS if ds_id.startswith(p + "/")), None)
+    name = ds_id[len(parent) + 1:] if parent else ""
+    if not parent or not name or "/" in name or name in (".", ".."):
         raise ValueError(f"不正なデータセット指定: {ds_id}")
     d = REPO_ROOT / parent / name
     if not (d / "annotations").is_dir():
@@ -96,6 +108,9 @@ def find_image(ds: Path, file_name: str) -> tuple[Path | None, str]:
             if p.is_file():
                 return p, "images"
     stem = Path(file_name).stem
+    direct_shot = ds / stem / "after_init_rgb.png"   # recognition_shots の shot_XXX/
+    if direct_shot.is_file():
+        return direct_shot, "images"
     shot = ds / "depth_shots" / stem
     if shot.is_dir():
         for cand in (shot / "after_init_rgb.png", shot / file_name):
@@ -149,6 +164,38 @@ def polygons_bbox(polys: list[list[float]]) -> list[float]:
     return [round(x0, 2), round(y0, 2), round(max(xs) - x0, 2), round(max(ys) - y0, 2)]
 
 
+# ---------------------------------------------------------------- 商品マスタ
+
+def list_masters(ds_id: str) -> list[str]:
+    """選べるマスタ。撮影セッションの写し(あれば先頭)と master_json/*.json。"""
+    out = []
+    if (dataset_dir(ds_id) / SNAPSHOT_MASTER).is_file():
+        out.append(SNAPSHOT_MASTER)
+    out += [f"master_json/{p.name}" for p in sorted(MASTER_DIR.glob("*.json"))]
+    return out
+
+
+def master_path(ds_id: str, name: str) -> Path:
+    if name == SNAPSHOT_MASTER:
+        return dataset_dir(ds_id) / SNAPSHOT_MASTER
+    prefix = "master_json/"
+    base = name[len(prefix):] if name.startswith(prefix) else ""
+    if not base or "/" in base or not base.endswith(".json") or base.startswith("."):
+        raise ValueError(f"不正なマスタ指定: {name}")
+    return MASTER_DIR / base
+
+
+def load_products(ds_id: str, name: str) -> list[dict]:
+    data = json.loads(master_path(ds_id, name).read_text(encoding="utf-8"))
+    rows = data if isinstance(data, list) else data.get("books") or data.get("items") or []
+    return [{"index": i,
+             "book_name": str(r.get("book_name", "")),
+             "display_name": str(r.get("display_name", "")),
+             "expiration": str(r.get("expiration date", "") or ""),
+             "spec_1": str(r.get("SPEC_1", "") or ""),
+             "spec_2": str(r.get("SPEC_2", "") or "")} for i, r in enumerate(rows)]
+
+
 # ---------------------------------------------------------------- 読み込み / 保存
 
 def load_for_editor(ds_id: str, name: str) -> dict:
@@ -170,7 +217,7 @@ def load_for_editor(ds_id: str, name: str) -> dict:
             a["_rle"] = False
             a["_polys"] = [list(map(float, p)) for p in (seg or []) if len(p) >= 6]
         anns.append(a)
-    return {"raw": data, "images": images, "annotations": anns}
+    return {"raw": data, "images": images, "annotations": anns, "masters": list_masters(ds_id)}
 
 
 def build_output(raw: dict, anns: list[dict]) -> dict:
@@ -248,6 +295,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send((STATIC_DIR / "index.html").read_bytes(), "text/html; charset=utf-8")
             elif u.path == "/api/datasets":
                 self._json(list_datasets())
+            elif u.path == "/api/master":
+                self._json(load_products(q["ds"], q["name"]))
             elif u.path == "/api/load":
                 self._json(load_for_editor(q["ds"], q["file"]))
             elif u.path == "/api/image":

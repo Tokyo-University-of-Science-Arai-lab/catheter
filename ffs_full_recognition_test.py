@@ -48,9 +48,12 @@ DEPTHS = ("rs", "ffs")
 DEPTH_LABEL = {"rs": "RealSense", "ffs": "FFS"}
 WIDTH_OK_MM = 2.0
 # 認識 1 回ごとに残すファイル（他は一時フォルダごと捨てる）
+# sam3_service_masks.npz は SAM3 の全マスク（masks[k-1] が multikey_match_debug.json の mask_k）．
+# 2026-12-17 追加: 正解アノテーションとの IoU で，選ばなかった品目の割り当てまで自動判定するため
+# （evaluate_annotation_match.py が読む）．
 KEEP_FILES = ("offline_recognition_result.json", "selected_mask_refined.png",
               "original_prediction_mask.png", "multikey_match_debug.json",
-              "mask_refinement_result.json")
+              "mask_refinement_result.json", "sam3_service_masks.npz")
 
 
 def _load_json(path: Path) -> Any:
