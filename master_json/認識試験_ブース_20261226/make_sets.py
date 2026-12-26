@@ -69,6 +69,22 @@ SHORT = {
 }
 
 
+# 配置表の色（薄い色, 濃い色）。商品のまとまり（family）が変わるたびに薄い・濃いを切り替える。
+# 類似商品は同じ濃さのまま。ブースの境目をまたぐまとまりも、濃さは変えない（色はブースの色になる）。
+FILL = {BOOTHS[0]: ("FFFFFF", "D9D9D9"), BOOTHS[1]: ("FFF2CC", "FFD966"), BOOTHS[2]: ("DDEBF7", "9BC2E6")}
+COLOR_NOTE = ("色: 白・灰色 = 1-1-1-1（左）、黄色 = 1-1-1-2（中央）、水色 = 1-1-1-3（右）。"
+              "商品が変わるところで薄い・濃いを切り替える（類似商品は同じ濃さ）")
+
+
+def shades(names: list[str]) -> list[int]:
+    """左から順の商品名 → 0（薄い）/ 1（濃い）。"""
+    out: list[int] = []
+    for k, n in enumerate(names):
+        same = k > 0 and FAMILY.get(n, n) == FAMILY.get(names[k - 1], names[k - 1])
+        out.append(0 if k == 0 else out[-1] if same else 1 - out[-1])
+    return out
+
+
 def label(r: dict) -> str:
     return f'{r["display_name"]} / {r["book_name"]} / {r["expiration date"]}'
 
@@ -241,7 +257,6 @@ def write_xlsx(rows, similar, sheets, shot_list, centers) -> None:
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
 
-    fill = {BOOTHS[0]: "FFFFFF", BOOTHS[1]: "FFF2CC", BOOTHS[2]: "DDEBF7"}   # 白 / 薄い黄色 / 薄い水色
     thin = Side(style="thin", color="999999")
     wb = Workbook()
     ws = wb.active
@@ -259,6 +274,7 @@ def write_xlsx(rows, similar, sheets, shot_list, centers) -> None:
         ws = wb.create_sheet(name)
         ws.append(["左からの位置", "ブース"] + [f"配置{k + 1}（{'・'.join(p)}）" for k, p in enumerate(positions)])
         n = len(columns[0])
+        dark = [shades([rows[i]["display_name"] for _, i in order]) for order in columns]
         for pos in range(n):
             b = columns[0][pos][0]
             line = [pos + 1, b]
@@ -270,7 +286,8 @@ def write_xlsx(rows, similar, sheets, shot_list, centers) -> None:
                 line.append(f'{mark}{SHORT.get(r["display_name"], r["display_name"])}\n{r["book_name"]}  {r["expiration date"]}')
             ws.append(line)
             for c in ws[ws.max_row]:
-                c.fill = PatternFill("solid", fgColor=fill[b])
+                d = dark[c.column - 3][pos] if c.column >= 3 else 0
+                c.fill = PatternFill("solid", fgColor=FILL[b][d])
                 c.alignment = Alignment(wrap_text=True, vertical="center")
                 c.border = Border(top=thin, bottom=thin, left=thin, right=thin)
                 c.font = Font(size=9)
@@ -303,7 +320,7 @@ def write_xlsx(rows, similar, sheets, shot_list, centers) -> None:
         ws.append([line])
     ws.append([""])
     ws.append(["★ = 類似商品（同じまとまりの箱が 2 箱以上ある。まとまりの決め方は FAMILY）"])
-    ws.append(["色: 白 = 1-1-1-1（左）、薄い黄色 = 1-1-1-2（中央）、薄い水色 = 1-1-1-3（右）"])
+    ws.append([COLOR_NOTE])
     ws.column_dimensions["A"].width = 110
     wb.save(HERE / "配置表.xlsx")
 
