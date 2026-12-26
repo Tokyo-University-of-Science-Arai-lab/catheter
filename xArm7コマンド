@@ -21,6 +21,10 @@ python3 -m Dynamixel_win_pro_hand_book.id_1_gripper_pos_check
 python3 -m Dynamixel_win_pro_hand_book.id_2_sp_rot_pos_check
 python3 -m Dynamixel_win_pro_hand_book.id_3_sp_lin_pos_check
 
+#ハンドの開閉を行うコマンド
+python3 -m Dynamixel_win_pro_hand_book.test_gripper_grasp_cycle
+
+
 cd ~/pro_book/pro_hand_book_python
 source .pro_hand_book_fixed/bin/activate
 python Retrieval_Sequence.py
@@ -41,6 +45,11 @@ source .pro_hand_book_fixed/bin/activate
 
 python -m Dynamixel_win_pro_hand_book.id_1_gripper_pos_check
 
+#カテーテル用の書棚に合わせた撮影姿勢まで動かす
+python -m xarm7.control.move_to_capture_pose 1-1-1-1
+
+#ハンドを閉じる
+python3 -m Dynamixel_win_pro_hand_book.close_gripper
 
 ##撮影姿勢まで動かす
 
@@ -95,8 +104,14 @@ ipv4.ignore-auto-dns yes
 cd ~/pro_book/pro_hand_book_python
 source .pro_hand_book_fixed/bin/activate
 
+#カテーテルを取り出すためのコマンド
+python Retrieval_integration_SAM3.py
+ros2 topic pub --once /retrieval_stage std_msgs/msg/String "{data: 'IDLE'}"
+ros2 topic pub --once /retrieval_book_index std_msgs/msg/Int32 "{data: 0}"
+ros2 topic pub --once /retrieval_container_offset_mm std_msgs/msg/Float32 "{data: 0.0}"
 
-python Retrieval_integration.py
+#指定された番号のカテーテルを取り出す
+./pub_retrieval_index.sh 0
 
 
 ###コード変えたのでトピックに流す必要なし
@@ -190,16 +205,7 @@ SAM3_MODEL_PATH=detection/pro_handbook/sam3_runtime/models/inference_catheter_09
 
 # 結果は<out-dir>/work/<画像名>/、集計Excelは<out-dir>/直下に保存される
 
-###【古い・非推奨】no_depth_recognition_sequential.py は削除済み(2026-10-15頃)。
-# 同等の処理はno_depth_recognition.pyで行う
 
-###single_image_match_test.py（depth_shots形式の画像1枚 or フォルダ全部を、マスタ全品目×全マスクで一括対応付け。SAM3/OCRは画像につき1回だけ）
-# 1枚だけ
-python -m catheter.scripts.single_image_match_test --shot-dir reco/<データセット名>/depth_shots/<n> --master-json <パス>
-# depth_shots/の中身を全部(枚数固定なし、width_mm_validation.pyと同じ自動列挙)
-python -m catheter.scripts.single_image_match_test --dataset <データセット名> --master-json <パス>
-# 結果はreco/<データセット名>/single_image_match_reco_result_<日時>/work/<画像名>/に保存される
-# (元データ(--shot-dir/--dataset)には一切書き込まない、2026-09-29修正)
 
 # 上の「該当なし」足切りフラグはこのスクリプトにもそのまま使える(multikey_matcher.pyを直接importしているため)
 MULTIKEY_REJECT_LOW_SCORE=1 MULTIKEY_REJECT_RULE=ref_display_name python -m catheter.scripts.single_image_match_test --dataset <データセット名> --master-json <パス>
@@ -225,19 +231,6 @@ curl -s http://127.0.0.1:8765/health | python3 -m json.tool
 cd /home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/scripts
 bash start_service.sh
 
-
-
-###8/7くらいの環境で認識を回すコマンド
-cd /home/catheter/pro_book_worktree_f839a80/pro_hand_book_python
-source .pro_hand_book_fixed/bin/activate
-python3 reco/scripts/width_mm_validation_f839a80.py \
-    --dataset ROOB-2 \
-    --master-json catheter-100/master_catheter_3.json \
-    --tag old_pipeline_catheter_model
-
-
-#認識古いやつ
-python recognition_accuracy_test.py
 
 
 

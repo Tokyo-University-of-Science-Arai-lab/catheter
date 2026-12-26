@@ -1,0 +1,24 @@
+{
+  "book_width_mm": 22.926010485095563,
+  "raw_roll_rad": -1.5760715007781982,
+  "p_xmax_m": [
+    0.08050197830876636,
+    -0.022714694169977807,
+    0.49000002327375114
+  ],
+  "p_robot_mm": [
+    599.4474393789346,
+    -371.22452517008196,
+    160.37104322569013
+  ],
+  "shot_dir": "/home/catheter/pro_book/pro_hand_book_python/captures/retrieval/20261202_153650_live_sam3_refined_sam2_width",
+  "capture_pose_for_retry": [
+    289.41095,
+    -450.655823,
+    84.663635,
+    -3.116582,
+    0.006001,
+    3.135324
+  ],
+  "first_recognition_robot_y_mm": -371.22452517008196
+}

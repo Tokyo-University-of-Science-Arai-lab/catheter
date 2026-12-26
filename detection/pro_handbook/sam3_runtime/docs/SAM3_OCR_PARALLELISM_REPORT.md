@@ -42,7 +42,7 @@ conclusion. The conclusion is based on the overlapping invocation intervals.
 
 Input:
 
-`/home/book/pro_book_SAM3/pro_hand_book_python/captures/100test/1/`
+`/home/catheter/pro_book/pro_hand_book_python/captures/100test/1/`
 
 Clock: `time.perf_counter()` in seconds from an implementation-defined
 monotonic origin.
@@ -90,5 +90,5 @@ Required runtime settings include:
 unset LD_LIBRARY_PATH
 export BOOK_SEGMENTATION_BACKEND=sam3
 export SAM3_ENDPOINT=http://127.0.0.1:8765
-export PYTHONPATH=/home/book/pro_book_SAM3/pro_hand_book_python
+export PYTHONPATH=/home/catheter/pro_book/pro_hand_book_python
 ```

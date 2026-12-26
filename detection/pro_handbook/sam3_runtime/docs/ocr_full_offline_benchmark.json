@@ -2,7 +2,7 @@
   "offline": true,
   "network_fallback_disabled": true,
   "external_connect_attempts": 0,
-  "input_image": "/home/book/pro_book_SAM3/pro_hand_book_python/captures/100test/1/after_init_rgb.png",
+  "input_image": "/home/catheter/pro_book/pro_hand_book_python/captures/100test/1/after_init_rgb.png",
   "ocr_model_paths": {
     "text_detection": "/home/book/.paddlex/official_models/PP-OCRv5_server_det",
     "text_recognition": "/home/book/.paddlex/official_models/PP-OCRv5_server_rec",

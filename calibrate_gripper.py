@@ -10,6 +10,11 @@ def main():
 
     dxl = HandBook.init_dynamixels()
 
+    # 1点目もopen_until_widthが「現在位置+差分」で計算するため、
+    # ループ前に一度閉じて基準位置を揃えておく。
+    HandBook.grasp(dxl)
+    time.sleep(0.3)
+
     targets = list(range(10, 40, 2))  # 10, 12, 14, ..., 38 mm
 
     commanded = []

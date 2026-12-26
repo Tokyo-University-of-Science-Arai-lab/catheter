@@ -132,7 +132,7 @@ SSH鍵をGitHubへ登録済みの場合:
 ```bash
 cd ~
 git clone git@github.com:bookp0650-cpu/book.git pro_book_SAM3
-cd ~/pro_book_SAM3
+cd ~/pro_book
 ```
 
 HTTPSを使用する場合:
@@ -140,7 +140,7 @@ HTTPSを使用する場合:
 ```bash
 cd ~
 git clone https://github.com/bookp0650-cpu/book.git pro_book_SAM3
-cd ~/pro_book_SAM3
+cd ~/pro_book
 ```
 
 ### 2. ROS 2 Humbleを準備
@@ -154,7 +154,7 @@ source /opt/ros/humble/setup.bash
 ROS依存パッケージを解決し、ワークスペースをbuildします。
 
 ```bash
-cd ~/pro_book_SAM3
+cd ~/pro_book
 sudo rosdep init  # 初回のみ。既に初期化済みなら不要
 rosdep update
 rosdep install --from-paths ros2_ws/src --ignore-src -r -y
@@ -167,7 +167,7 @@ source install/setup.bash
 
 ```bash
 source /opt/ros/humble/setup.bash
-source ~/pro_book_SAM3/ros2_ws/install/setup.bash
+source ~/pro_book/ros2_ws/install/setup.bash
 ```
 
 ### 3. Python仮想環境を作成
@@ -175,7 +175,7 @@ source ~/pro_book_SAM3/ros2_ws/install/setup.bash
 仮想環境そのものはPC間でコピーせず、移行先で作り直します。
 
 ```bash
-cd ~/pro_book_SAM3
+cd ~/pro_book
 python3 -m venv .pro_hand_book_fixed --system-site-packages
 source .pro_hand_book_fixed/bin/activate
 python -m pip install --upgrade pip
@@ -220,7 +220,7 @@ RealSense、xArm、Dynamixel、OCRなど、実機構成に応じたPythonパッ�
 ### 6. 起動前の確認
 
 ```bash
-cd ~/pro_book_SAM3
+cd ~/pro_book
 source /opt/ros/humble/setup.bash
 source ros2_ws/install/setup.bash
 source .pro_hand_book_fixed/bin/activate
@@ -236,7 +236,7 @@ setupと仮想環境が同じターミナルで有効になっているか確認
 大容量ファイルや秘密情報が含まれていないことを確認してから送信します。
 
 ```bash
-cd ~/pro_book_SAM3
+cd ~/pro_book
 git status
 git diff --stat
 git add README.md .gitignore
@@ -368,7 +368,7 @@ sudo ip addr del 172.20.10.2/28 dev wlp132s0f0
 Pythonスクリプトを実行する前に，仮想環境を有効化します。
 
 ```bash
-cd ~/pro_book_SAM3
+cd ~/pro_book
 source .pro_hand_book_fixed/bin/activate
 ```
 
@@ -379,7 +379,7 @@ source .pro_hand_book_fixed/bin/activate
 書籍取り出し動作用のプログラムを実行します。
 
 ```bash
-cd ~/pro_book_SAM3
+cd ~/pro_book
 
 python3 Retrieval_integration_SAM3.py
 ```
@@ -397,7 +397,7 @@ ros2 launch retrieval_manager retrieval_auto.launch.py
 書籍収納動作を実行します。
 
 ```bash
-cd ~/pro_book_SAM3
+cd ~/pro_book
 python3 Storage_by_Detection2.py
 ```
 
@@ -411,7 +411,7 @@ python3 Storage_by_Detection2.py
 IAI直動シリンダーをROS 2ノードとして起動します。
 
 ```bash
-cd ~/pro_book_SAM3/ros2_ws
+cd ~/pro_book/ros2_ws
 ros2 run iai_cylinder height_controller
 ```
 
@@ -464,7 +464,7 @@ ros2 topic pub /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.03, y: 0.0, z: 0
 Dynamixelを用いたロボットハンドの各アクチュエータ位置を確認・調整します。
 
 ```bash
-cd ~/pro_book_SAM3
+cd ~/pro_book
 source .pro_hand_book_fixed/bin/activate
 ```
 
@@ -495,21 +495,21 @@ xArm7を初期姿勢と撮影姿勢の間で移動させます。
 初期姿勢から撮影姿勢へ移動します。
 
 ```bash
-cd ~/pro_book_SAM3
+cd ~/pro_book
 python3 -m xarm7.control.xarm_init_to_capture
 ```
 
 左側撮影姿勢へ移動します。
 
 ```bash
-cd ~/pro_book_SAM3
+cd ~/pro_book
 python3 -m xarm7.control.xarm_init_to_capture_left
 ```
 
 撮影姿勢から初期姿勢へ戻します。
 
 ```bash
-cd ~/pro_book_SAM3
+cd ~/pro_book
 python3 -m xarm7.control.xarm_capture_to_init
 ```
 

@@ -8,7 +8,7 @@ robot:
 shelf_id: "2-5-1-1"
 
 books:
-  master_file: Master_JSON/master_catheter_0911.json
+  master_file: /home/catheter/pro_book/pro_hand_book_python/master_json/master_catheter_1204.json
 
 linear_lift:
   home_mm: 140.0
@@ -16,8 +16,7 @@ linear_lift:
 
 paths:
   waypoint:
-    init: /home/catheter/pro_book/pro_hand_book_python/ros2_ws/src/xarm7_teaching/config/init.yaml
-    init_to_capture: /home/catheter/pro_book/pro_hand_book_python/ros2_ws/src/xarm7_teaching/config/init_to_capture_v2_integration.yaml
+    init_to_capture: /home/catheter/pro_book/pro_hand_book_python/ros2_ws/src/xarm7_teaching/config/init_to_capture_v2_integration_right.yaml
 
     capture_to_init:
       right: /home/catheter/pro_book/pro_hand_book_python/ros2_ws/src/xarm7_teaching/config/capture_to_init_v2_integration.yaml
@@ -25,11 +24,9 @@ paths:
 
   capture:
     bookshelf_barcode: /home/catheter/pro_book/pro_hand_book_python/captures/bookshelf_barcode
-    
-  log:
-    retrieval: /home/catheter/pro_book/pro_hand_book_python/logfile/retrieval_log.csv
-    retrieval_ods: /home/catheter/pro_book/pro_hand_book_python/captures/retrieval_log.ods
 
+  log:
+    retrieval: /home/catheter/pro_book/pro_hand_book_python/captures/retrieval_log.ods
 # ---------------- 通信設定 ----------------
 target_ip: "172.20.10.2"  #"192.168.0.200"
 

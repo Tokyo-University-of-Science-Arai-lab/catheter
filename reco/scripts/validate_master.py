@@ -36,7 +36,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 RECO_ROOT = SCRIPT_DIR.parent
 REPO_ROOT = RECO_ROOT.parent
 
-sys.path.insert(0, str(REPO_ROOT / "catheter" / "scripts"))
+sys.path.insert(0, str(REPO_ROOT / "catheter"))
 import multikey_matcher as mm  # noqa: E402
 
 

@@ -127,9 +127,13 @@ import time
 
 # PaddleX 3.3.12 reads these flags while its modules are imported.  Keep them
 # local to this OCR process and set them before importing PaddleOCR.
-OCR_DETECTION_MODEL_DIR = Path.home() / ".paddlex" / "official_models" / "PP-OCRv5_server_det"
-OCR_RECOGNITION_MODEL_DIR = Path.home() / ".paddlex" / "official_models" / "PP-OCRv5_server_rec"
-OCR_VISUALIZATION_FONT = Path.home() / ".paddlex" / "fonts" / "simfang.ttf"
+OCR_DETECTION_MODEL_DIR = Path(
+    "/home/catheter/.paddlex/official_models/PP-OCRv5_server_det"
+)
+OCR_RECOGNITION_MODEL_DIR = Path(
+    "/home/catheter/.paddlex/official_models/PP-OCRv5_server_rec"
+)
+OCR_VISUALIZATION_FONT = Path("/home/catheter/.paddlex/fonts/simfang.ttf")
 OCR_REQUIRED_MODEL_FILES = (
     "inference.json",
     "inference.pdiparams",
@@ -138,6 +142,8 @@ OCR_REQUIRED_MODEL_FILES = (
 
 os.environ["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
 os.environ["PADDLE_PDX_LOCAL_FONT_FILE_PATH"] = str(OCR_VISUALIZATION_FONT)
+# A requested GPU must never be silently replaced by CPU inside PaddleX.
+os.environ["PADDLE_PDX_DISABLE_DEVICE_FALLBACK"] = "True"
 
 
 def _deny_python_network(event: str, args) -> None:
@@ -348,32 +354,152 @@ def enhance_contrast_for_ocr(img_bgr: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(lab2, cv2.COLOR_LAB2BGR)
 
 
-def _configure_paddle_device_once() -> None:
-    """GPU対応Paddleなら gpu:0 を明示する．失敗してもOCR本体に任せる．"""
+def _resolve_ocr_device() -> tuple[str, str]:
+    """Return (requested, resolved) PaddleOCR device names."""
+    requested = os.environ.get("BOOK_OCR_DEVICE", "gpu").strip().lower()
+    if requested not in {"auto", "cpu", "gpu", "gpu:0"}:
+        raise ValueError(
+            "BOOK_OCR_DEVICE must be 'auto', 'cpu', 'gpu', or 'gpu:0': "
+            f"{requested!r}"
+        )
+    if paddle is None:
+        if requested in {"gpu", "gpu:0"}:
+            raise RuntimeError("BOOK_OCR_DEVICE requests GPU, but Paddle is unavailable")
+        return requested, "cpu"
+
+    cuda_available = bool(
+        paddle.is_compiled_with_cuda() and paddle.device.cuda.device_count() > 0
+    )
+    if requested in {"gpu", "gpu:0"}:
+        if not cuda_available:
+            raise RuntimeError(
+                "BOOK_OCR_DEVICE requests GPU, but no CUDA device is available"
+            )
+        return requested, "gpu:0"
+    if requested == "cpu":
+        return requested, "cpu"
+    return requested, "gpu:0" if cuda_available else "cpu"
+
+
+def _configure_paddle_device_once() -> str:
+    """
+    BOOK_OCR_DEVICE:
+      auto -> CUDAが使えればgpu:0、それ以外cpu
+      gpu  -> gpu:0を強制
+      cpu  -> CPUを強制
+
+    SAM3とOCRのGPU競合を避ける場合はcpuを使用する。
+    """
     if paddle is None:
         return
 
     try:
-        print(f"[OCR CACHE] CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES')}", flush=True)
-        print(f"[OCR CACHE] paddle.is_compiled_with_cuda={paddle.is_compiled_with_cuda()}", flush=True)
-        if paddle.is_compiled_with_cuda():
-            paddle.set_device("gpu:0")
-        else:
-            paddle.set_device("cpu")
-        print(f"[OCR CACHE] paddle.device={paddle.device.get_device()}", flush=True)
-    except Exception as e:
-        print(f"[OCR CACHE] paddle device setup skipped: {e}", flush=True)
+        requested, device = _resolve_ocr_device()
+        cuda_available = bool(paddle.is_compiled_with_cuda())
+
+        print(
+            "[OCR CACHE] "
+            f"BOOK_OCR_DEVICE={requested}",
+            flush=True,
+        )
+
+        print(
+            "[OCR CACHE] "
+            f"CUDA_VISIBLE_DEVICES="
+            f"{os.environ.get('CUDA_VISIBLE_DEVICES')}",
+            flush=True,
+        )
+
+        print(
+            "[OCR CACHE] "
+            f"paddle.is_compiled_with_cuda="
+            f"{cuda_available}",
+            flush=True,
+        )
+
+        paddle.set_device(device)
+
+        print(
+            "[OCR CACHE] "
+            f"paddle.device="
+            f"{paddle.device.get_device()}",
+            flush=True,
+        )
+        return device
+
+    except Exception as exc:
+        print(
+            "[OCR CACHE] "
+            f"paddle device setup failed: {exc}",
+            flush=True,
+        )
+        raise
+
+
+def get_ocr_runtime_info(ocr: PaddleOCR) -> dict:
+    """Inspect the actual PaddleOCR pipeline and predictor devices."""
+    requested, resolved = _resolve_ocr_device()
+    pipeline = getattr(ocr, "paddlex_pipeline", None)
+
+    def predictor_device(attribute: str) -> dict:
+        predictor = getattr(pipeline, attribute, None)
+        if predictor is None:
+            return {"device_type": None, "device_id": None}
+        option = getattr(predictor, "pp_option", None)
+        return {
+            "device_type": getattr(option, "device_type", None),
+            "device_id": getattr(option, "device_id", None),
+        }
+
+    detector = predictor_device("text_det_model")
+    recognizer = predictor_device("text_rec_model")
+    pipeline_device = getattr(pipeline, "device", None)
+    paddle_device = paddle.device.get_device() if paddle is not None else None
+    actual_devices = {
+        str(value).lower()
+        for value in (
+            pipeline_device,
+            detector["device_type"],
+            recognizer["device_type"],
+        )
+        if value is not None
+    }
+    gpu_verified = bool(actual_devices) and all(
+        value.startswith("gpu") for value in actual_devices
+    )
+    return {
+        "requested_device": requested,
+        "resolved_device": resolved,
+        "paddle_device": paddle_device,
+        "pipeline_device": pipeline_device,
+        "text_detector_predictor": detector,
+        "text_recognizer_predictor": recognizer,
+        "gpu_verified": gpu_verified,
+    }
 
 
 def create_ocr_model() -> PaddleOCR:
     """検証済みローカル資材だけで現行PP-OCRv5モデルを作る．"""
     validate_offline_ocr_assets()
-    _configure_paddle_device_once()
+    requested_device = _configure_paddle_device_once()
+
+    print(
+        "[OCR CACHE] "
+        f"PaddleOCR device={requested_device}",
+        flush=True,
+    )
 
     return PaddleOCR(
-        text_detection_model_dir=str(OCR_DETECTION_MODEL_DIR),
-        text_recognition_model_dir=str(OCR_RECOGNITION_MODEL_DIR),
-        use_doc_orientation_classify=False,  # 勝手に回さない
+        text_detection_model_dir=str(
+            OCR_DETECTION_MODEL_DIR
+        ),
+        text_recognition_model_dir=str(
+            OCR_RECOGNITION_MODEL_DIR
+        ),
+
+        device=requested_device,
+
+        use_doc_orientation_classify=False,
         use_doc_unwarping=False,
         use_textline_orientation=False,
     )
@@ -471,33 +597,63 @@ def OCR_main(shot_dir: str | Path):
     return OCR_main_cached(shot_dir)
 
 
-def _run_worker_loop() -> None:
-    """常駐workerモード．
+# ==========================================================
+# 背表紙ごとの正立 OCR（2026-12-11 追加、本体側は per_mask_ocr.py）
+# ==========================================================
+# 画像全体を読み終えたら、本体が SAM3 のマスクから作る切り出し画像を待って読む。
+# モデルを読み直さずに済むよう、同じサブプロセスの中で続けて処理する。
+MASK_OCR_CONFIDENT_SCORE = 0.8
+MASK_OCR_WAIT_TIMEOUT_SEC = 60.0
 
-    標準入力から shot_dir を1行ずつ受け取り、OCRモデルを作り直さずに
-    使い回して処理する。1行の結果を1行のJSONで標準出力へ返す
-    （呼び出し側は1行読めば1件の完了とわかる）。バッチ評価のように
-    同一プロセス内で何十〜何百件も処理するときのモデル再生成コストを消す。
-    単発実行（今までの `python paddle_ocr_test.py <shot_dir>`）には影響しない。
-    """
-    for line in sys.stdin:
-        shot_dir_str = line.strip()
-        if not shot_dir_str:
-            continue
-        try:
-            OCR_main_cached(shot_dir_str)
-            print(json.dumps({"ok": True, "shot_dir": shot_dir_str}), flush=True)
-        except Exception as exc:  # noqa: BLE001 - report to caller, keep worker alive
-            print(
-                json.dumps(
-                    {
-                        "ok": False,
-                        "shot_dir": shot_dir_str,
-                        "error": f"{type(exc).__name__}: {exc}",
-                    }
-                ),
-                flush=True,
-            )
+
+def _mask_crop_texts(ocr, img):
+    texts, scores = [], []
+    for res in ocr.predict(img):
+        d = res.json["res"] if hasattr(res, "json") else res
+        for t, sc in zip(d.get("rec_texts", []), d.get("rec_scores", [])):
+            t = (t or "").strip()
+            if t:
+                texts.append(t)
+                scores.append(float(sc))
+    return texts, scores
+
+
+def run_mask_crops_when_ready(shot_dir: Path, ocr) -> None:
+    crop_dir = Path(shot_dir) / "mask_crops"
+    ready_p, skip_p = crop_dir / "_ready.json", crop_dir / "_skip"
+    t_wait = time.perf_counter()
+    while not ready_p.is_file():
+        if skip_p.is_file():
+            print("[MASK OCR] skipped (no masks from caller)", flush=True)
+            return
+        if time.perf_counter() - t_wait > MASK_OCR_WAIT_TIMEOUT_SEC:
+            print("[MASK OCR] timeout waiting for crops", flush=True)
+            return
+        time.sleep(0.01)
+    wait_sec = time.perf_counter() - t_wait
+    ready = json.loads(ready_p.read_text(encoding="utf-8"))
+    t0 = time.perf_counter()
+    items = []
+    for path in ready.get("crops", []):
+        img = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        best = None
+        if img is not None and img.size:
+            # 0°と180°の両方で読み、信頼度の高い文字数（同じなら平均信頼度）が大きい向きを採る
+            for rot in (0, 180):
+                view = img if rot == 0 else cv2.rotate(img, cv2.ROTATE_180)
+                texts, scores = _mask_crop_texts(ocr, view)
+                key = (sum(len(t) for t, sc in zip(texts, scores) if sc >= MASK_OCR_CONFIDENT_SCORE),
+                       sum(scores) / len(scores) if scores else 0.0)
+                if best is None or key > best[0]:
+                    best = (key, rot, texts, scores)
+        if best is None:
+            items.append({"crop": str(path), "rot": None, "rec_texts": [], "rec_scores": []})
+        else:
+            items.append({"crop": str(path), "rot": best[1], "rec_texts": best[2], "rec_scores": best[3]})
+    seconds = time.perf_counter() - t0
+    save_json(Path(shot_dir) / "ocr_per_mask_raw.json",
+              {"items": items, "seconds": seconds, "wait_seconds": wait_sec})
+    print(f"[MASK OCR] {len(items)} crops in {seconds:.2f}s (waited {wait_sec:.2f}s)", flush=True)
 
 
 if __name__ == "__main__":
@@ -510,10 +666,9 @@ if __name__ == "__main__":
             )
         )
         raise SystemExit(0)
-    if len(sys.argv) == 2 and sys.argv[1] == "--worker":
-        _run_worker_loop()
-        raise SystemExit(0)
     if len(sys.argv) < 2:
         raise SystemExit("usage: python paddle_ocr_test.py <shot_dir>")
     shot_dir = Path(sys.argv[1]).expanduser().resolve()
     OCR_main(shot_dir)
+    if os.environ.get("MULTIKEY_PER_MASK_OCR", "0").strip().lower() in ("replace", "union", "best", "best_union"):
+        run_mask_crops_when_ready(shot_dir, get_ocr_model())

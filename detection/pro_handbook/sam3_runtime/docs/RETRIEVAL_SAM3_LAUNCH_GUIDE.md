@@ -6,7 +6,7 @@ Open the same interactive terminal used for the conventional integration, then
 run:
 
 ```bash
-cd /home/book/pro_book_SAM3/pro_hand_book_python
+cd /home/catheter/pro_book/pro_hand_book_python
 source /home/book/pro_book/pro_hand_book_python/.pro_hand_book_fixed/bin/activate
 python3 Retrieval_integration_SAM3.py
 ```
@@ -91,14 +91,14 @@ Workspace setup:
 ```
 
 A copied workspace also exists at
-`/home/book/pro_book_SAM3/pro_hand_book_python/ros2_ws`, but `.bashrc` currently
+`/home/catheter/pro_book/pro_hand_book_python/ros2_ws`, but `.bashrc` currently
 sources the conventional workspace shown above. `.bashrc` was intentionally
 not changed.
 
 ### SAM3 service environment
 
 ```text
-/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/.venv
+/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/.venv
 Python version: 3.12.13
 torch: 2.10.0+cu128
 ```
@@ -128,9 +128,9 @@ paths unchanged.
 ### PaddleOCR environment
 
 ```text
-/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam_py_demo/OCR/.paadle_ocr
+/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam_py_demo/OCR/.paadle_ocr
 Python:
-/home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam_py_demo/OCR/.paadle_ocr/bin/python
+/home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam_py_demo/OCR/.paadle_ocr/bin/python
 Python version: 3.10.12
 Paddle: 3.2.2
 PaddleOCR: 3.3.2
@@ -148,7 +148,7 @@ Importing that module supplies these defaults without changing `.bashrc`:
 ```text
 BOOK_SEGMENTATION_BACKEND=sam3
 SAM3_ENDPOINT=http://127.0.0.1:8765
-PYTHONPATH includes /home/book/pro_book_SAM3/pro_hand_book_python
+PYTHONPATH includes /home/catheter/pro_book/pro_hand_book_python
 ```
 
 The manager performs the following before `main()`:
@@ -176,7 +176,7 @@ stopped.
 In the same interactive terminal environment:
 
 ```bash
-cd /home/book/pro_book_SAM3/pro_hand_book_python
+cd /home/catheter/pro_book/pro_hand_book_python
 source /home/book/pro_book/pro_hand_book_python/.pro_hand_book_fixed/bin/activate
 python3 Retrieval_integration.py
 ```
@@ -192,14 +192,14 @@ curl --fail-with-body http://127.0.0.1:8765/health
 Check SAM3 logs:
 
 ```bash
-tail -n 100 /home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/logs/service.stdout.log
-tail -n 100 /home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/logs/service.log
+tail -n 100 /home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/logs/service.stdout.log
+tail -n 100 /home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/logs/service.log
 ```
 
 Check the recorded PID:
 
 ```bash
-cat /home/book/pro_book_SAM3/pro_hand_book_python/detection/pro_handbook/sam3_runtime/logs/service.pid
+cat /home/catheter/pro_book/pro_hand_book_python/detection/pro_handbook/sam3_runtime/logs/service.pid
 ```
 
 If launch reports that the endpoint is reachable but not ready, inspect the
