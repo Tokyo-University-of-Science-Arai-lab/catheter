@@ -17,6 +17,8 @@
   - 動かすのはロボット座標の Y（棚に沿った方向）だけ。距離（X）・高さ（Z）・向きは変えない。
   - 「中央」は起動後に画面の［いまの位置を中央に登録］で決める。撮影姿勢への移動は事前に行うこと
     （例: python3 -m xarm7.control.xarm_init_to_capture）。
+  - カメラは上下逆さに付いていて写真が 180 度回っているので、棚の右 = 画像の左として動かす
+    （2026-12-26 修正。それまでは左右が逆で --flip が必要だった。いまは付けなくてよい）。
   - どちらが +Y かは、ハンドアイ（T_cam_tcp）と登録時の手先姿勢から計算して画面に出す。
     最初の 1 回は必ず映像で、「左」で左のブース（1-1-1-1）が多く写ることを確かめる。
   - 速度は既定 100 mm/s（2026-12-26 に 50 から変更。--speed で変えられる）。画面の［停止］で非常停止（xArm の emergency_stop）。
@@ -200,7 +202,7 @@ class Arm:
         self.flip = flip                          # True なら左右の向きを反対にする（--flip）
         self.api = None
         self.center: list[float] | None = None    # [x, y, z, roll, pitch, yaw]（mm, deg）
-        self.sign = 1.0                           # 画像の右 = ロボット Y の sign 方向
+        self.sign = 1.0                           # 棚の右 = ロボット Y の sign 方向
         self.x_cam: list[float] = []
         if enabled:
             from xarm.wrapper import XArmAPI
@@ -233,7 +235,7 @@ class Arm:
         self.center = p
         if self.enabled:
             sign, x_cam = lateral_sign([p[0], p[1], p[2]] + [np.radians(v) for v in p[3:6]])
-            self.sign, self.x_cam = sign, x_cam
+            self.sign, self.x_cam = -sign, x_cam   # カメラが上下逆さなので、棚の右 = 画像の左
         if self.flip:
             self.sign = -self.sign
         return {"center": p, "sign": self.sign, "x_cam": self.x_cam}
@@ -381,7 +383,7 @@ class Session:
                 "ずらす量_mm": 0.0 if step["撮影位置"] == "中央" else self.shift_mm,
                 "撮影日時": datetime.now().isoformat(timespec="seconds"),
                 "手先姿勢_mm_deg": pose, "中央の手先姿勢_mm_deg": self.arm.center,
-                "画像の右_ロボットY符号": self.arm.sign, "並び": step["並び"],
+                "棚の右_ロボットY符号": self.arm.sign, "並び": step["並び"],
             }, ensure_ascii=False, indent=2), encoding="utf-8")
             self.last_shot = d.name
             self.idx += 1
@@ -492,7 +494,7 @@ async function refresh(){
   document.getElementById('info').innerHTML='アーム: '+(a.connected?('接続 error='+a.error+' warn='+a.warn+' state='+a.state):'未接続（--no-arm）')+
    '<br>いまの位置: '+(st.at||'未登録')+'　ずらす量 '+st.shift_mm+' mm'+
    '<br>中央: '+(st.center?st.center.map(v=>v.toFixed(1)).join(', '):'未登録')+
-   '<br>画像の右 = ロボット Y の '+(st.sign>0?'+':'−')+' 方向（カメラ x 軸 '+JSON.stringify(st.x_cam)+'）'+
+   '<br>棚の右 = ロボット Y の '+(st.sign>0?'+':'−')+' 方向（カメラ x 軸 '+JSON.stringify(st.x_cam)+'）'+
    '<br>最後に保存: '+(st.last_shot||'-');
   if(c){document.getElementById('plantitle').textContent=c['マスタ']+' 配置 '+c['配置']+' の並び';document.getElementById('plan').innerHTML=planTable(c);}
 }
@@ -856,7 +858,7 @@ def main() -> None:
     ap.add_argument("--browser", action="store_true", help="ブラウザ版で動かす（既定はターミナル版）")
     ap.add_argument("--center", nargs="?", const="latest", type=str,
                     help="撮影はせず、撮影フォルダに記録した中央へアームを戻す（フォルダ省略時は最新）")
-    ap.add_argument("--flip", action="store_true", help="左右にずらす向きを反対にする")
+    ap.add_argument("--flip", action="store_true", help="左右にずらす向きを反対にする（ふだんは不要。カメラの付け方を変えたとき用）")
     ap.add_argument("--no-arm", action="store_true", help="アームを使わない（画面の確認用）")
     ap.add_argument("--no-camera", action="store_true", help="カメラを使わない（画面の確認用）")
     args = ap.parse_args()
@@ -873,13 +875,14 @@ def main() -> None:
         info = json.loads((folder / "session.json").read_text(encoding="utf-8"))
         set_no, first, last, shift = info["set"], info["from"], info["to"], info["shift_mm"]
         plan_csv = Path(info["plan"])
-        if info.get("flip") and not args.flip:
-            print("前回は --flip 付きで撮っていたので、今回も左右の向きを反対にします")
-            args.flip = True
-        if args.flip and not info.get("flip"):
-            info["flip"] = True
-            info["flip_from_shot_index"] = len([d for d in folder.glob("shot_*") if "_retake" not in d.name])
-            (folder / "session.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+        if "棚の右" not in info:
+            # 2026-12-26 の修正より前のフォルダ。当時の --flip の向きが、いまの既定の向きにあたる
+            if args.flip:
+                print("左右の向きは修正済みなので、--flip は無視します")
+            args.flip = False
+        elif args.flip != info["flip"]:
+            print(f"撮り始めたときに合わせて、--flip {'あり' if info['flip'] else 'なし'}で続けます")
+            args.flip = info["flip"]
     else:
         if args.set is None:
             raise SystemExit("--set を指定してください（例: --set 1）")
@@ -901,6 +904,7 @@ def main() -> None:
             "plan": str(plan_csv),
             "capture_pose_source_CAPTURE_RIGHT_deg": capture_right_from_source(),
             "no_arm": args.no_arm, "no_camera": args.no_camera, "flip": args.flip,
+            "棚の右": "画像の左（カメラが上下逆さ）",
         }, ensure_ascii=False, indent=2), encoding="utf-8")
 
     if args.resume:
