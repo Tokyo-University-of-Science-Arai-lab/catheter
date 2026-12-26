@@ -1,13 +1,16 @@
 """ブース前提の認識試験の撮影プログラム（ブラウザで配置表とカメラ映像を見ながら撮る）．
 
 作成: 2026-12-20（実験方法チャット）
-配置表: master_json/認識試験_ブース_20261220/（make_sets.py で作成）
+配置表: master_json/認識試験_ブース_<版>/（make_sets.py で作成）。--plan で版を選ぶ（2026-12-26 追加）
+  20261226（既定）: 1 配置 3 枚。中央 → 左 → 右（100 配置、300 枚、43 箱）
+  20261220        : 1 配置 2 枚。中央 → 左か右（100 配置、200 枚、45 箱）
+  set01〜10 の中身は版ごとに別物。--resume のときは、そのフォルダを撮り始めたときの版を使う。
 
-流れ（1 つの配置につき 2 枚）
+流れ（撮る位置と順番は配置表の「撮影位置」のとおり）
   1. 配置表どおりに箱を並べる（画面に左から順の一覧が出る）
   2. Enter で「中央」を撮影 → 撮影後、アームが自動で左か右へ動く
-  3. Enter で「左」または「右」を撮影 → 撮影後、アームが自動で中央へ戻る
-  4. 次の配置へ（1 に戻る）
+  3. 箱は並べ替えずに、Enter で「左」「右」を撮影（20261226 版は左 → 右と続けて 2 枚）
+  4. その配置の最後の 1 枚を撮ると、アームが自動で中央へ戻る → 次の配置へ（1 に戻る）
 
 アームの動き
   - 動くのは撮影の直後だけ（Enter を押した直後）。箱を並べている間は動かない。
@@ -31,7 +34,8 @@
   最後の 1 枚を撮ったあとと、q で終えるときは、アームを自動で中央に戻す（2026-12-20 追加）。
 
 使い方（リポジトリ直下から）:
-  python capture_booth_test.py --set 1 --from 1 --to 10        # set01 の配置 1〜10（20 枚）
+  python capture_booth_test.py --set 1 --from 1 --to 10        # 12/26 版 set01 の配置 1〜10（30 枚）
+  python capture_booth_test.py --plan 20261220 --set 1         # 12/20 版の配置表を使う
   python capture_booth_test.py --resume captures/recognition_shots/<フォルダ>   # 続きから
   python capture_booth_test.py --set 1 --no-arm --no-camera    # 画面の確認だけ（機器なし）
   python capture_booth_test.py --center                         # 最新の撮影フォルダの中央へアームを戻すだけ
@@ -55,7 +59,9 @@ import numpy as np
 from flask import Flask, Response, jsonify, request
 
 REPO = Path(__file__).resolve().parent
-PLAN_DIR = REPO / "master_json" / "認識試験_ブース_20261220"
+PLAN_ROOT = REPO / "master_json"
+PLAN_PREFIX = "認識試験_ブース_"
+DEFAULT_PLAN = "20261226"   # --plan を省略したときの配置表の版
 TEST_ROOT = REPO / "captures" / "recognition_shots"
 XARM_HOST = "192.168.2.221"  # Retrieval_integration.yaml の robot.xarm.host と同じ
 HANDEYE_JSON = REPO / "xarm7" / "handeye_pairs" / "handeye_T_tcp_cam_20260717_223007 copy.json"
@@ -64,9 +70,16 @@ BOOTHS = ("1-1-1-1", "1-1-1-2", "1-1-1-3")
 
 # ---------------------------------------------------------------- 配置表
 
-def load_plan(set_no: int, first: int, last: int) -> list[dict]:
-    """配置表.csv から、指定マスタの配置 first〜last の撮影手順（1 配置 2 枚）を作る．"""
-    rows = list(csv.DictReader((PLAN_DIR / "配置表.csv").open(encoding="utf-8-sig")))
+def plan_versions() -> list[str]:
+    """master_json/ にある配置表の版（認識試験_ブース_ の後ろの日付）の一覧．"""
+    return sorted(d.name[len(PLAN_PREFIX):] for d in PLAN_ROOT.glob(f"{PLAN_PREFIX}*")
+                  if (d / "配置表.csv").is_file())
+
+
+def load_plan(plan_csv: Path, set_no: int, first: int, last: int) -> list[dict]:
+    """配置表.csv から、指定マスタの配置 first〜last の撮影手順（1 枚 = 1 手順、撮影番号の順）を作る．"""
+    with plan_csv.open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
     name = f"set{set_no:02d}"
     shots: dict[int, dict] = {}
     for r in rows:
@@ -377,7 +390,7 @@ class Session:
                 if nxt["撮影位置"] == "中央":
                     self.status = f"保存しました（{d.name}）。次の配置に並べ替えてから Enter"
                 else:
-                    self.status = f"保存しました（{d.name}）。{nxt['撮影位置']}に移動済み。Enter で撮影"
+                    self.status = f"保存しました（{d.name}）。箱はそのまま。{nxt['撮影位置']}に移動済み。Enter で撮影"
             else:
                 if self.at != "中央":
                     self.status = f"保存しました（{d.name}）。中央へ戻しています"
@@ -676,6 +689,8 @@ def go_center(folder_arg: str, speed: float) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--plan", choices=plan_versions(),
+                    help=f"配置表の版（既定 {DEFAULT_PLAN}）。--resume のときは指定できない")
     ap.add_argument("--set", type=int, help="マスタの番号（1〜10）")
     ap.add_argument("--from", dest="first", type=int, default=1, help="最初の配置（1〜10）")
     ap.add_argument("--to", dest="last", type=int, default=10, help="最後の配置（1〜10）")
@@ -698,9 +713,12 @@ def main() -> None:
         raise SystemExit("ずらす量が 250 mm を超えています（安全のため）")
 
     if args.resume:
+        if args.plan:
+            raise SystemExit("--resume では撮り始めたときの配置表を使うので、--plan は指定しないでください")
         folder = args.resume.resolve()
         info = json.loads((folder / "session.json").read_text(encoding="utf-8"))
         set_no, first, last, shift = info["set"], info["from"], info["to"], info["shift_mm"]
+        plan_csv = Path(info["plan"])
         if info.get("flip") and not args.flip:
             print("前回は --flip 付きで撮っていたので、今回も左右の向きを反対にします")
             args.flip = True
@@ -712,32 +730,36 @@ def main() -> None:
         if args.set is None:
             raise SystemExit("--set を指定してください（例: --set 1）")
         set_no, first, last, shift = args.set, args.first, args.last, args.shift
+        plan_dir = PLAN_ROOT / f"{PLAN_PREFIX}{args.plan or DEFAULT_PLAN}"
+        plan_csv = plan_dir / "配置表.csv"
+        steps = load_plan(plan_csv, set_no, first, last)   # 番号の間違いは、フォルダを作る前に止める
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         tag = "_dryrun" if (args.no_arm or args.no_camera) else ""
         folder = args.root.resolve() / f"{stamp}_booth_set{set_no:02d}{tag}"
         folder.mkdir(parents=True)
-        master = PLAN_DIR / f"master_set{set_no:02d}.json"
+        master = plan_dir / f"master_set{set_no:02d}.json"
         shutil.copy2(master, folder / "master_snapshot.json")
         (folder / "session.json").write_text(json.dumps({
             "created": datetime.now().isoformat(timespec="seconds"),
             "purpose": "ブース前提の認識試験（中央と左右にずらした撮影）",
             "set": set_no, "from": first, "to": last, "shift_mm": shift,
             "master_file": str(master), "master_snapshot": "master_snapshot.json",
-            "plan": str(PLAN_DIR / "配置表.csv"),
+            "plan": str(plan_csv),
             "capture_pose_source_CAPTURE_RIGHT_deg": capture_right_from_source(),
             "no_arm": args.no_arm, "no_camera": args.no_camera, "flip": args.flip,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    steps = load_plan(set_no, first, last)
+    if args.resume:
+        steps = load_plan(plan_csv, set_no, first, last)
     arm = Arm(not args.no_arm, args.speed, args.flip)
     if not args.browser:
         sess = Session(folder, steps, arm, NoPreview(), shift, not args.no_camera, sync=True)
-        print(f"撮影フォルダ: {folder}\nset{set_no:02d} 配置 {first}〜{last}（{len(steps)} 枚、撮影済み {sess.idx} 枚）")
+        print(f"撮影フォルダ: {folder}\n配置表: {plan_csv.parent.name}\nset{set_no:02d} 配置 {first}〜{last}（{len(steps)} 枚、撮影済み {sess.idx} 枚）")
         run_terminal(sess, arm, not args.no_camera)
         return
     cam = Camera(not args.no_camera)
     sess = Session(folder, steps, arm, cam, shift, not args.no_camera)
-    print(f"撮影フォルダ: {folder}\nset{set_no:02d} 配置 {first}〜{last}（{len(steps)} 枚、撮影済み {sess.idx} 枚）")
+    print(f"撮影フォルダ: {folder}\n配置表: {plan_csv.parent.name}\nset{set_no:02d} 配置 {first}〜{last}（{len(steps)} 枚、撮影済み {sess.idx} 枚）")
     print(f"ブラウザで http://127.0.0.1:{args.port} を開いてください。終了は Ctrl+C")
     make_app(sess, cam, arm).run(host="127.0.0.1", port=args.port, threaded=True)
 
