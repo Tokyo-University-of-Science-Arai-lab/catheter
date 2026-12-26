@@ -19,7 +19,7 @@
     （例: python3 -m xarm7.control.xarm_init_to_capture）。
   - どちらが +Y かは、ハンドアイ（T_cam_tcp）と登録時の手先姿勢から計算して画面に出す。
     最初の 1 回は必ず映像で、「左」で左のブース（1-1-1-1）が多く写ることを確かめる。
-  - 速度は既定 50 mm/s。画面の［停止］で非常停止（xArm の emergency_stop）。
+  - 速度は既定 100 mm/s（2026-12-26 に 50 から変更。--speed で変えられる）。画面の［停止］で非常停止（xArm の emergency_stop）。
 
 保存先: captures/recognition_shots/<日時>_booth_setXX/
   session.json, master_snapshot.json（master_setXX.json の写し）
@@ -28,7 +28,9 @@
 
 ターミナル版（既定。2026-12-20 ブラウザが途中で真っ白になるため、こちらを既定にした）
   配置はCSV（配置表.csv）で確かめる。ターミナルで Enter を押すまで待つ。
-  コマンド: Enter=撮影 / v=映像を別ウィンドウで見る / +N, -N=中央を Y に N mm 動かす /
+  カメラ映像は起動中ずっと別ウィンドウに出る（2026-12-26 追加）。撮影の間だけ止まり、自動で再開する。
+  映像が出せなくても撮影は続けられる。
+  コマンド: Enter=撮影 / v=映像を出し直す / +N, -N=中央を Y に N mm 動かす /
             b=1 枚戻って撮り直す / q=終了。Ctrl+C でアームを非常停止して終了。
   ブラウザ版は --browser を付けると使える。
   最後の 1 枚を撮ったあとと、q で終えるときは、アームを自動で中央に戻す（2026-12-20 追加）。
@@ -48,6 +50,8 @@ import csv
 import json
 import re
 import shutil
+import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -541,8 +545,14 @@ def make_app(sess: Session, cam: Camera, arm: Arm) -> Flask:
 # ---------------------------------------------------------------- ターミナル版
 
 class NoPreview:
-    """ターミナル版では映像を常時は流さない（v のときだけ別ウィンドウで見る）．"""
+    """映像なし（--no-camera のとき）．"""
     error = ""
+
+    def start(self) -> None:
+        print("  --no-camera のため映像はありません")
+
+    def close(self) -> None:
+        pass
 
     def pause(self) -> None:
         pass
@@ -551,33 +561,166 @@ class NoPreview:
         pass
 
 
-def show_preview() -> None:
-    """カメラ映像を別ウィンドウに出す。ウィンドウを選んで何かキーを押すと閉じる．"""
+class PreviewWindow:
+    """ターミナル版の映像．別プロセス（preview_child）がカメラを開いてウィンドウに出し続ける．
+
+    別プロセスにしているのは、画面やカメラの不具合で映像が落ちても、撮影とアームの操作を続けられるように
+    するため。撮影の前に pause でカメラを手放させる。返事がなければ映像のプロセスを終わらせて手放させる。
+    """
+    PAUSE_TIMEOUT = 8.0
+
+    def __init__(self, log_path: Path):
+        self.log_path = log_path
+        self.error = ""
+        self.proc: subprocess.Popen | None = None
+        self.released = threading.Event()   # 映像側がカメラを手放している
+        self.start()
+
+    def _alive(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def start(self) -> None:
+        """映像を出す（出ていれば出し直す）．失敗しても例外は出さない．"""
+        self.close()
+        self.error = ""
+        self.released = threading.Event()
+        try:
+            with self.log_path.open("a", encoding="utf-8") as log:
+                self.proc = subprocess.Popen(
+                    [sys.executable, str(Path(__file__).resolve()), "--preview-child"], cwd=REPO,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True, bufsize=1)
+        except OSError as exc:
+            self.proc = None
+            self.error = f"{type(exc).__name__}: {exc}"
+            return
+        threading.Thread(target=self._read, args=(self.proc, self.released), daemon=True).start()
+
+    def _read(self, proc: subprocess.Popen, released: threading.Event) -> None:
+        for line in proc.stdout:
+            kind, _, text = line.rstrip("\n").partition(" ")
+            if kind == "@paused":
+                released.set()
+            elif kind == "@running" and proc is self.proc:
+                self.error = ""
+            elif kind == "@error" and proc is self.proc:
+                self.error = text
+        proc.wait()
+        released.set()                      # プロセスが終わればカメラは手放されている
+        if proc is self.proc:
+            self.error = f"映像のプロセスが終了しました（v で出し直し。記録: {self.log_path.name}）"
+
+    def _send(self, cmd: str) -> bool:
+        if not self._alive():
+            return False
+        try:
+            self.proc.stdin.write(cmd + "\n")
+            self.proc.stdin.flush()
+            return True
+        except OSError:
+            return False
+
+    def pause(self) -> None:
+        self.released.clear()
+        if self._send("pause") and not self.released.wait(self.PAUSE_TIMEOUT):
+            self._kill()
+            self.error = "映像がカメラを手放さなかったので、映像を終了しました（v で出し直し）"
+        time.sleep(0.3)   # USB の解放待ち
+
+    def resume(self) -> None:
+        self._send("resume")
+
+    def _kill(self) -> None:
+        proc, self.proc = self.proc, None
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+    def close(self) -> None:
+        if self._send("quit"):
+            try:
+                self.proc.wait(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                pass
+        self._kill()
+
+
+def preview_child() -> None:
+    """映像のプロセス．標準入力の pause / resume / quit に従う．親が終わると（入力が閉じると）終わる．"""
+    import signal
+    signal.signal(signal.SIGINT, signal.SIG_IGN)   # Ctrl+C は親（アームの非常停止）が処理する
     import pyrealsense2 as rs
-    pipe = rs.pipeline()
-    cfg = rs.config()
-    cfg.enable_stream(rs.stream.color, 1280, 720, rs.format.bgr8, 15)
-    pipe.start(cfg)
-    try:
-        print("  映像を表示中。ウィンドウを選んで何かキーを押すと閉じます（赤い線 = 画面の中心）")
-        while True:
-            c = pipe.wait_for_frames(2000).get_color_frame()
-            if not c:
-                continue
-            img = np.asanyarray(c.get_data()).copy()
-            h, w = img.shape[:2]
-            cv2.line(img, (w // 2, 0), (w // 2, h), (0, 0, 255), 2)
-            cv2.imshow("camera (press any key to close)", cv2.resize(img, (960, 540)))
-            if cv2.waitKey(30) != -1:
+    paused, stop = threading.Event(), threading.Event()
+
+    def listen() -> None:
+        for line in sys.stdin:
+            cmd = line.strip()
+            if cmd == "pause":
+                paused.set()
+            elif cmd == "resume":
+                paused.clear()
+            elif cmd == "quit":
                 break
-    finally:
-        pipe.stop()
-        cv2.destroyAllWindows()
-        cv2.waitKey(1)
-        time.sleep(0.3)
+        stop.set()
+    threading.Thread(target=listen, daemon=True).start()
+
+    def say(text: str) -> None:
+        try:
+            print(text, flush=True)
+        except OSError:
+            stop.set()
+
+    title = "camera"
+    blank = np.full((540, 960, 3), 60, np.uint8)
+    last = blank
+
+    def show(img: np.ndarray, text: str = "") -> None:
+        if text:
+            img = img.copy()
+            cv2.putText(img, text, (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 255), 3)
+        cv2.imshow(title, img)
+        cv2.waitKey(30)
+
+    show(blank, "STARTING")
+    while not stop.is_set():
+        if paused.is_set():
+            say("@paused")
+            while paused.is_set() and not stop.is_set():
+                show(last, "CAPTURING")
+            continue
+        pipe = rs.pipeline()
+        cfg = rs.config()
+        cfg.enable_stream(rs.stream.color, 1280, 720, rs.format.bgr8, 15)
+        started = False
+        try:
+            pipe.start(cfg)
+            started = True
+            first = True
+            while not paused.is_set() and not stop.is_set():
+                c = pipe.wait_for_frames(2000).get_color_frame()
+                if not c:
+                    continue
+                last = cv2.resize(np.asanyarray(c.get_data()), (960, 540))
+                cv2.line(last, (480, 0), (480, 540), (0, 0, 255), 1)   # 中央合わせの目安
+                show(last)
+                if first:
+                    say("@running")
+                    first = False
+        except Exception as exc:   # カメラ未接続など。1 秒おきに開き直す
+            say("@error " + f"{type(exc).__name__}: {exc}".replace("\n", " "))
+            until = time.monotonic() + 1.0
+            while time.monotonic() < until and not paused.is_set() and not stop.is_set():
+                show(blank, "CAMERA ERROR (retrying)")
+        finally:
+            if started:
+                try:
+                    pipe.stop()
+                except Exception:
+                    pass
+            del pipe
+    cv2.destroyAllWindows()
 
 
-def run_terminal(sess: "Session", arm: Arm, camera_enabled: bool) -> None:
+def run_terminal(sess: "Session", arm: Arm) -> None:
     def header() -> str:
         if sess.idx >= len(sess.steps):
             return "この範囲の撮影はすべて終わりました"
@@ -588,10 +731,7 @@ def run_terminal(sess: "Session", arm: Arm, camera_enabled: bool) -> None:
     def common(cmd: str) -> bool:
         """v と ±N を処理する。処理したら True．"""
         if cmd == "v":
-            if camera_enabled:
-                show_preview()
-            else:
-                print("  --no-camera のため映像はありません")
+            sess.cam.start()
             return True
         if re.fullmatch(r"[+-]\d+(\.\d+)?", cmd):
             dy = float(cmd)
@@ -603,12 +743,22 @@ def run_terminal(sess: "Session", arm: Arm, camera_enabled: bool) -> None:
             return True
         return False
 
+    warned = ""
+
+    def warn_preview() -> None:
+        """映像の不具合を 1 回だけ知らせる（撮影は続けられる）．"""
+        nonlocal warned
+        if sess.cam.error and sess.cam.error != warned:
+            print(f"  映像: {sess.cam.error}\n  （映像がなくても撮影は続けられます）")
+        warned = sess.cam.error
+
     try:
         # 1. 中央の登録
         print("\nアームを撮影姿勢に置いてから始めてください。")
-        print("v で映像を見て 1-1-1-2 の真ん中を合わせ、Enter で「いまの位置を中央」として登録します。")
+        print("映像のウィンドウを見て 1-1-1-2 の真ん中を合わせ、Enter で「いまの位置を中央」として登録します。")
         while arm.center is None:
-            cmd = input("中央の登録: Enter=登録 / v=映像 / q=終了 > ").strip()
+            warn_preview()
+            cmd = input("中央の登録: Enter=登録 / v=映像を出し直す / q=終了 > ").strip()
             if cmd == "q":
                 return
             if cmd == "v":
@@ -626,10 +776,11 @@ def run_terminal(sess: "Session", arm: Arm, camera_enabled: bool) -> None:
         # 2. 撮影
         while True:
             print("\n" + header())
+            warn_preview()
             if sess.idx >= len(sess.steps):
                 cmd = input("b=1 枚戻って撮り直す / q=終了 > ").strip()
             else:
-                cmd = input("Enter=撮影 / v=映像 / +N,-N=中央の微調整 / b=1 枚戻る / q=終了 > ").strip()
+                cmd = input("Enter=撮影 / v=映像を出し直す / +N,-N=中央の微調整 / b=1 枚戻る / q=終了 > ").strip()
             try:
                 if cmd == "q":
                     break
@@ -688,6 +839,9 @@ def go_center(folder_arg: str, speed: float) -> None:
 
 
 def main() -> None:
+    if sys.argv[1:] == ["--preview-child"]:   # PreviewWindow が内部で使う
+        preview_child()
+        return
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--plan", choices=plan_versions(),
                     help=f"配置表の版（既定 {DEFAULT_PLAN}）。--resume のときは指定できない")
@@ -696,7 +850,7 @@ def main() -> None:
     ap.add_argument("--to", dest="last", type=int, default=10, help="最後の配置（1〜10）")
     ap.add_argument("--resume", type=Path, help="既存の撮影フォルダの続きを撮る")
     ap.add_argument("--shift", type=float, default=150.0, help="左右にずらす量 [mm]")
-    ap.add_argument("--speed", type=float, default=50.0, help="アームの速度 [mm/s]")
+    ap.add_argument("--speed", type=float, default=100.0, help="アームの速度 [mm/s]")
     ap.add_argument("--port", type=int, default=8090)
     ap.add_argument("--root", type=Path, default=TEST_ROOT, help="撮影フォルダを作る場所（既定 captures/recognition_shots）")
     ap.add_argument("--browser", action="store_true", help="ブラウザ版で動かす（既定はターミナル版）")
@@ -753,9 +907,13 @@ def main() -> None:
         steps = load_plan(plan_csv, set_no, first, last)
     arm = Arm(not args.no_arm, args.speed, args.flip)
     if not args.browser:
-        sess = Session(folder, steps, arm, NoPreview(), shift, not args.no_camera, sync=True)
+        cam = NoPreview() if args.no_camera else PreviewWindow(folder / "preview.log")
+        sess = Session(folder, steps, arm, cam, shift, not args.no_camera, sync=True)
         print(f"撮影フォルダ: {folder}\n配置表: {plan_csv.parent.name}\nset{set_no:02d} 配置 {first}〜{last}（{len(steps)} 枚、撮影済み {sess.idx} 枚）")
-        run_terminal(sess, arm, not args.no_camera)
+        try:
+            run_terminal(sess, arm)
+        finally:
+            cam.close()
         return
     cam = Camera(not args.no_camera)
     sess = Session(folder, steps, arm, cam, shift, not args.no_camera)
