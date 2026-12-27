@@ -13,6 +13,10 @@ reco/<dataset>/images/*.png (無ければ depth_shots/*/after_init_rgb.png で�
 simplify_contour_to_target/mask_to_polygon と同じもの(CVAT編集しやすい8〜12点に間引く)。
 このファイルはpycocotools依存(coco_export.py側はRLE出力用に読み込む)を避けるため、
 ポリゴン出力に必要な部分だけをこの中に複製している。
+ただし縁がギザギザなマスクを間引くと、箱の一部が切り落とされたり斜めにへこんだりするため、
+既定(--contour upright)では、崩れたものだけ箱の左右の縁に沿って作り直す(2026-12-27)。
+箱が30度より大きく傾いているときは自動で従来の輪郭になる。--contour simplify で常に従来の方法。
+area・bboxは、元のマスクではなく保存する輪郭から計算する(2026-12-27)。
 
 instances_default.json が既存の場合(手動アノテーション等)だけ、誤って上書きしないよう
 instances_default_auto.json に書き出す(--overwriteを付ければ直接上書きも可)。
@@ -32,6 +36,7 @@ reco/<dataset>/images/ に、instances_default.jsonのfile_nameと同じ名前�
     python3 reco/scripts/auto_annotate.py --dataset-dir anno-catheter/4
     python3 reco/scripts/auto_annotate.py --dataset OPTIMA-No1 --only 2
     python3 reco/scripts/auto_annotate.py --dataset OPTIMA-No1 --overwrite
+    python3 reco/scripts/auto_annotate.py --dataset OPTIMA-No1 --contour simplify
 """
 from __future__ import annotations
 
@@ -55,6 +60,12 @@ CATEGORY_NAME = "book_spine"
 POLYGON_TARGET_POINTS = 8
 POLYGON_MAX_POINTS = 12
 MIN_MASK_AREA_PX = 1
+
+CONTOUR_MODES = ("upright", "simplify")
+REPLACE_IOU = 0.93        # 間引いた輪郭と作り直した輪郭のIoUがこれ未満のときだけ差し替える
+MAX_MASK_IOU_DROP = 0.03  # 差し替えると元のマスクとのIoUがこれより下がる場合は差し替えない
+MAX_TILT_DEG = 30.0       # 縦からの傾きがこれを超える箱は作り直さない(行ごとに左右の縁を取るため)
+MIN_UPRIGHT_ROWS = 20     # 高さがこれ未満の小さなマスクは作り直さない
 
 
 def mask_bbox_xywh(mask: np.ndarray) -> list[int]:
@@ -94,7 +105,90 @@ def simplify_contour_to_target(contour: np.ndarray, target_points: int = POLYGON
     return points
 
 
-def mask_to_polygon(mask: np.ndarray):
+def _robust_line(y: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """外れ値に強い直線当てはめ(Theil-Sen)。各yでの直線の値を返す。"""
+    s = slice(None, None, max(1, len(y) // 120))
+    a, b = y[s].astype(float), v[s].astype(float)
+    i, j = np.triu_indices(len(a), max(1, len(a) // 4))
+    k = np.median((b[j] - b[i]) / (a[j] - a[i]))
+    return k * y + np.median(b - k * a)
+
+
+def tilt_from_vertical_deg(mask: np.ndarray) -> float:
+    """マスクの長手方向の、縦からの傾き(0〜90度)。"""
+    ys, xs = np.where(mask)
+    _, vec = np.linalg.eigh(np.cov(np.c_[xs, ys].T))
+    dx, dy = np.abs(vec[:, 1])
+    return float(np.degrees(np.arctan2(dx, dy)))
+
+
+def upright_contour(mask: np.ndarray, max_points: int = POLYGON_MAX_POINTS) -> np.ndarray | None:
+    """ほぼ縦に立った箱のマスクから、左右の縁に沿った輪郭を作る。作れなければNone。
+
+    参考実装: 実験データ/アノテーション輪郭の作り直し_20261227/smooth_contour.py
+    """
+    from scipy.ndimage import median_filter  # anno_editorもこのファイルをimportするので、使うときだけ読む
+
+    m = mask.astype(np.uint8)
+    opened = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    if opened.sum() > 0.8 * m.sum():
+        m = opened
+    ys = np.where(m.sum(1) >= 2)[0]
+    if len(ys) < MIN_UPRIGHT_ROWS:
+        return None
+    edge = []   # 行ごとに、いちばん長い連続部分の左右端だけを使う(隣の箱への飛び地を無視)
+    for y in ys:
+        x = np.where(m[y])[0]
+        run = max(np.split(x, np.where(np.diff(x) > 4)[0] + 1), key=len)
+        edge.append((run[0], run[-1]))
+    edge = np.array(edge, float)
+    center = _robust_line(ys, edge.mean(1))
+    width = np.median(edge[:, 1] - edge[:, 0])
+    ok = np.abs(edge.mean(1) - center) < max(6, width * 0.35)
+    if ok.sum() > 0.4 * len(ok) and ok.sum() >= MIN_UPRIGHT_ROWS:
+        ys, edge = ys[ok], edge[ok]
+    all_y = np.arange(ys[0], ys[-1] + 1)
+    k = min(91, len(all_y) // 2 * 2 - 1)
+    side = []
+    for c in (0, 1):   # 左右の縁を、当てはめた直線の±4pxに収めてならす
+        line = _robust_line(ys, edge[:, c])
+        v = np.interp(all_y, ys, np.clip(edge[:, c], line - 4, line + 4))
+        side.append(np.clip(median_filter(v, k, mode="nearest"), 0, mask.shape[1] - 1))
+    outline = np.r_[np.c_[side[0], all_y], np.c_[side[1], all_y][::-1]].astype(np.float32).reshape(-1, 1, 2)
+    eps = 1.5
+    while True:
+        points = cv2.approxPolyDP(outline, eps, True).reshape(-1, 2)
+        if len(points) <= max_points:
+            return points if len(points) >= 3 else None
+        eps += 0.5
+
+
+def _fill(points: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
+    canvas = np.zeros(shape, np.uint8)
+    cv2.fillPoly(canvas, [np.round(points).astype(np.int32)], 1)
+    return canvas > 0
+
+
+def _iou(a: np.ndarray, b: np.ndarray) -> float:
+    return float((a & b).sum()) / max(1, int((a | b).sum()))
+
+
+def repair_contour(mask: np.ndarray, points: np.ndarray) -> np.ndarray:
+    """間引いた輪郭(points)が崩れていれば、左右の縁に沿った輪郭に差し替える。"""
+    mask = np.asarray(mask) > 0
+    if mask.sum() < MIN_UPRIGHT_ROWS or tilt_from_vertical_deg(mask) > MAX_TILT_DEG:
+        return points
+    upright = upright_contour(mask)
+    if upright is None:
+        return points
+    old, new = _fill(points, mask.shape), _fill(upright, mask.shape)
+    if _iou(old, new) >= REPLACE_IOU or _iou(new, mask) < _iou(old, mask) - MAX_MASK_IOU_DROP:
+        return points
+    return upright.astype(float)
+
+
+def mask_to_polygon(mask: np.ndarray, contour_mode: str = "upright"):
+    """マスク → (ポリゴン, bbox, area)。bboxとareaはポリゴンから計算する。"""
     binary = mask.astype(np.uint8)
     contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if not contours:
@@ -105,8 +199,11 @@ def mask_to_polygon(mask: np.ndarray):
     points = simplify_contour_to_target(contour).astype(float)
     if len(points) < 3:
         return None
-    bbox = [float(v) for v in mask_bbox_xywh(mask)]
-    return points.reshape(-1).tolist(), bbox, float(mask.sum())
+    if contour_mode == "upright":
+        points = repair_contour(mask, points)
+    (x0, y0), (x1, y1) = points.min(0), points.max(0)
+    bbox = [float(x0), float(y0), float(x1 - x0), float(y1 - y0)]
+    return points.reshape(-1).tolist(), bbox, float(cv2.contourArea(points.astype(np.float32)))
 
 
 def resolve_images(dataset_dir: Path, images_dir_arg: str | None) -> tuple[list[Path], str]:
@@ -158,12 +255,12 @@ def draw_overlay(image_path: Path, anns: list[dict]) -> np.ndarray:
     return img
 
 
-def auto_annotate_image(runner: Sam3BatchInfer, image_path: Path):
+def auto_annotate_image(runner: Sam3BatchInfer, image_path: Path, contour_mode: str = "upright"):
     pil = Image.open(image_path).convert("RGB")
     masks, sam_data = runner.infer_masks(pil)
     anns = []
     for mask, meta in zip(masks, sam_data):
-        result = mask_to_polygon(mask)
+        result = mask_to_polygon(mask, contour_mode)
         if result is None:
             continue
         polygon, bbox, area = result
@@ -191,6 +288,9 @@ def main() -> None:
                     help="<dataset_dir>/annotations/instances_default.json に直接上書きする"
                          "(既存の手動アノテーションを消す可能性があるため、明示指定時のみ)")
     ap.add_argument("--prompt", default="book spine")
+    ap.add_argument("--contour", choices=CONTOUR_MODES, default="upright",
+                    help="輪郭の作り方。upright(既定)=崩れた輪郭だけ、箱の左右の縁に沿って作り直す"
+                         "(ほぼ縦に立った箱向け。大きく傾いた箱は自動で従来の輪郭) / simplify=従来の間引きだけ")
     args = ap.parse_args()
 
     if bool(args.dataset) == bool(args.dataset_dir):
@@ -253,7 +353,7 @@ def main() -> None:
             shutil.copyfile(image_path, dst)
         print(f"[{image_id}/{len(image_paths)}] {out_name} ...", flush=True)
         try:
-            (width, height), anns = auto_annotate_image(runner, image_path)
+            (width, height), anns = auto_annotate_image(runner, image_path, args.contour)
         except Sam3ServiceError as e:
             print(f"  ✗ SAM3サービスに失敗: {e}")
             continue
